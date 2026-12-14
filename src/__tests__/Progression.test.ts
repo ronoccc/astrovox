@@ -127,9 +127,9 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
   it('supports Refinery Smelting, Multi-Planet Fleets, Procedural Variants & Layer 2/3 Prestige', () => {
     const store = new GameStore();
 
-    // Mine Iron Ore to stock Raw Ore and smelt Reinforced Ferrium
-    store.recordBrokenVoxels(Array(25).fill(MaterialId.IronOre), true);
-    expect(store.getState().rawOres.iron).toBeGreaterThanOrEqual(25);
+    // Mine Iron Ore to stock Raw Ore and smelt Reinforced Ferrium (80 Iron)
+    store.recordBrokenVoxels(Array(85).fill(MaterialId.IronOre), true);
+    expect(store.getState().rawOres.iron).toBeGreaterThanOrEqual(80);
     const dmgBefore = store.getStats().beamDamage;
     expect(store.smeltAlloy('alloy_ferrium')).toBe(true);
     expect(store.getStats().beamDamage).toBeGreaterThan(dmgBefore);
