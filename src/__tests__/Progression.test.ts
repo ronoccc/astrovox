@@ -24,14 +24,14 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
       1,
     );
 
-    expect(upgraded.beamDamage).toBeGreaterThan(base.beamDamage * 3);
-    expect(upgraded.miningRadius).toBeCloseTo(1.0 + 3 * 0.9, 5);
+    expect(upgraded.beamDamage).toBeGreaterThan(base.beamDamage * 2.2);
+    expect(upgraded.miningRadius).toBeCloseTo(1.0 + 3 * 0.32, 5);
     expect(upgraded.scoutCount).toBe(5);
-    expect(upgraded.valueMultiplier).toBeGreaterThan(base.valueMultiplier * 2.5);
+    expect(upgraded.valueMultiplier).toBeGreaterThan(base.valueMultiplier * 2.0);
     expect(upgraded.prismaticRicochets).toBe(2);
     expect(upgraded.vortexUnlocked).toBe(true);
-    expect(upgraded.temporalEchoChance).toBeCloseTo(0.24, 5);
-    expect(upgraded.beamTickRate).toBeGreaterThan(base.beamTickRate * 1.25);
+    expect(upgraded.temporalEchoChance).toBeCloseTo(0.165, 5);
+    expect(upgraded.beamTickRate).toBeGreaterThan(base.beamTickRate * 1.15);
   });
 
   it('enforces parent dependencies when buying constellation skills and unlocks next body on core crack', () => {

@@ -659,7 +659,7 @@ export class GameStore {
   }
 
   getMaxRelicSlots(): number {
-    return this.state.supernovaCount > 0 ? 4 : 3;
+    return 3 + (this.state.supernovaCount > 0 ? 1 : 0) + (this.state.skills['sup_relic_slot'] ?? 0);
   }
 
   updateSettings(patch: Partial<GameSettings>): void {

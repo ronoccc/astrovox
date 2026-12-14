@@ -1,4 +1,4 @@
-export type RelicRarity = 'common' | 'rare' | 'epic' | 'mythic';
+export type RelicRarity = 'common' | 'rare' | 'epic' | 'mythic' | 'cosmic';
 
 export interface RelicBonus {
   beamDamageMult?: number;
@@ -28,26 +28,28 @@ export const RARITY_COLORS: Record<RelicRarity, { border: string; text: string; 
   rare: { border: '#38bdf8', text: '#7dd3fc', bg: 'rgba(56, 189, 248, 0.16)' },
   epic: { border: '#c084fc', text: '#e9d5ff', bg: 'rgba(192, 132, 252, 0.18)' },
   mythic: { border: '#fde047', text: '#fef08a', bg: 'rgba(253, 224, 71, 0.2)' },
+  cosmic: { border: '#38f9b5', text: '#a7f3d0', bg: 'rgba(56, 249, 181, 0.22)' },
 };
 
 export const RELIC_MODULES: RelicModuleDef[] = [
+  // ===================== COMMON (5) =====================
   {
     id: 'rel_focus_lens',
     name: 'Aether Focus Lens',
     rarity: 'common',
     icon: '◎',
     description: 'Precision crystal lens recovered from ancient meteoric strata.',
-    effectText: '+30% Beam Damage & +0.4 Voxel Radius',
-    bonus: { beamDamageMult: 0.3, miningRadiusAdd: 0.4 },
+    effectText: '+14% Beam Damage & +0.15 Voxel Radius',
+    bonus: { beamDamageMult: 0.14, miningRadiusAdd: 0.15 },
   },
   {
     id: 'rel_assay_prism',
     name: 'Assay Multiplier Prism',
     rarity: 'common',
     icon: '◆',
-    description: 'Refracts extracted mineral dust into pure high-grade ingots.',
-    effectText: '+35% All Ore Credit Value',
-    bonus: { valueMult: 0.35 },
+    description: 'Refracts extracted mineral dust into higher-grade ingots.',
+    effectText: '+16% All Ore Credit Value',
+    bonus: { valueMult: 0.16 },
   },
   {
     id: 'rel_drone_relay',
@@ -55,44 +57,84 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     rarity: 'common',
     icon: '❖',
     description: 'Synchronizes orbital drone targeting matrices.',
-    effectText: '+25% Drone Speed & +25% Drone Damage',
-    bonus: { droneSpeedMult: 0.25, droneDamageMult: 0.25 },
+    effectText: '+12% Drone Speed & +12% Drone Damage',
+    bonus: { droneSpeedMult: 0.12, droneDamageMult: 0.12 },
   },
+  {
+    id: 'rel_kinetic_chisel',
+    name: 'Kinetic Impact Chisel',
+    rarity: 'common',
+    icon: '⛏',
+    description: 'Reinforces manual click-burst shockwaves.',
+    effectText: '+0.45x Crit Burst Multiplier & +10% Beam Damage',
+    bonus: { critMultAdd: 0.45, beamDamageMult: 0.1 },
+  },
+  {
+    id: 'rel_flux_shunt',
+    name: 'Minor Flux Shunt',
+    rarity: 'common',
+    icon: '⚡',
+    description: 'Recycles stray plasma heat into Overdrive charge.',
+    effectText: '+18% Overdrive Charge Speed',
+    bonus: { overdriveGainMult: 0.18 },
+  },
+
+  // ===================== RARE (5) =====================
   {
     id: 'rel_core_magnet',
     name: 'Core Resonance Magnet',
     rarity: 'rare',
     icon: '◉',
     description: 'Locks beam harmonics directly onto planetary core frequencies.',
-    effectText: '+80% Core Damage & +25% Overdrive Charge',
-    bonus: { coreDamageMult: 0.8, overdriveGainMult: 0.25 },
+    effectText: '+35% Core Damage & +15% Overdrive Charge',
+    bonus: { coreDamageMult: 0.35, overdriveGainMult: 0.15 },
   },
   {
     id: 'rel_crit_cascade',
     name: 'Crit Cascade Capacitor',
     rarity: 'rare',
     icon: '✸',
-    description: 'Stores kinetic energy from clicks to amplify seismic bursts.',
-    effectText: '+1.4x Crit Multiplier & +1 Prismatic Ricochet',
-    bonus: { critMultAdd: 1.4, prismaticAdd: 1 },
+    description: 'Stores kinetic energy from clicks to split beams on crit.',
+    effectText: '+0.75x Crit Multiplier & +1 Prismatic Ricochet',
+    bonus: { critMultAdd: 0.75, prismaticAdd: 1 },
   },
   {
     id: 'rel_overdrive_cell',
     name: 'Hyper-Flux Capacitor',
     rarity: 'rare',
-    icon: '⚡',
-    description: 'Dramatically accelerates Super-Weapon Overdrive charging.',
-    effectText: '+60% Overdrive Charge Speed & +25% Beam Damage',
-    bonus: { overdriveGainMult: 0.6, beamDamageMult: 0.25 },
+    icon: '🔋',
+    description: 'Accelerates Super-Weapon Overdrive charging.',
+    effectText: '+32% Overdrive Charge Speed & +15% Beam Damage',
+    bonus: { overdriveGainMult: 0.32, beamDamageMult: 0.15 },
   },
+  {
+    id: 'rel_barge_gyro',
+    name: 'Excavator Gyroscope',
+    rarity: 'rare',
+    icon: '⬡',
+    description: 'Stabilizes heavy drone beams for sustained orbital volleys.',
+    effectText: '+24% Drone Damage & +18% Drone Speed',
+    bonus: { droneDamageMult: 0.24, droneSpeedMult: 0.18 },
+  },
+  {
+    id: 'rel_vein_compass',
+    name: 'Seismic Vein Compass',
+    rarity: 'rare',
+    icon: '🧭',
+    description: 'Guides ore collectors straight to high-purity mineral seams.',
+    effectText: '+26% Ore Value & +12% Core Damage',
+    bonus: { valueMult: 0.26, coreDamageMult: 0.12 },
+  },
+
+  // ===================== EPIC (5) =====================
   {
     id: 'rel_chain_coil',
     name: 'Chrono-Echo Coil',
     rarity: 'epic',
     icon: '∬',
     description: 'Bends local time so strikes ripple twice through solid rock.',
-    effectText: '+14% Temporal Echo Chance & +45% Drone Damage',
-    bonus: { echoChanceAdd: 0.14, droneDamageMult: 0.45 },
+    effectText: '+9% Temporal Echo Chance & +26% Drone Damage',
+    bonus: { echoChanceAdd: 0.09, droneDamageMult: 0.26 },
   },
   {
     id: 'rel_singularity_lens',
@@ -100,17 +142,46 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     rarity: 'epic',
     icon: '🌀',
     description: 'Expands your excavation beam with miniature gravity lensing.',
-    effectText: '+1.2 Voxel Mining Radius & +55% Ore Value',
-    bonus: { miningRadiusAdd: 1.2, valueMult: 0.55 },
+    effectText: '+0.55 Voxel Mining Radius & +30% Ore Value',
+    bonus: { miningRadiusAdd: 0.55, valueMult: 0.3 },
   },
+  {
+    id: 'rel_pulsar_core',
+    name: 'Magnetar Coil',
+    rarity: 'epic',
+    icon: '🧲',
+    description: 'Supercharges both manual plasma lances and drone micro-lasers.',
+    effectText: '+32% Beam Damage, +28% Drone Speed & +25% Core Damage',
+    bonus: { beamDamageMult: 0.32, droneSpeedMult: 0.28, coreDamageMult: 0.25 },
+  },
+  {
+    id: 'rel_cryo_prism',
+    name: 'Cryo-Refraction Matrix',
+    rarity: 'epic',
+    icon: '❄',
+    description: 'Splits sub-zero beams across crystalline fractures.',
+    effectText: '+1 Prismatic Ricochet, +1.1x Crit Multiplier & +22% Ore Value',
+    bonus: { prismaticAdd: 1, critMultAdd: 1.1, valueMult: 0.22 },
+  },
+  {
+    id: 'rel_tectonic_heart',
+    name: 'Tectonic Resonator',
+    rarity: 'epic',
+    icon: '🌋',
+    description: 'Amplifies planetary core cracking and Overdrive buildup.',
+    effectText: '+55% Core Damage & +35% Overdrive Charge',
+    bonus: { coreDamageMult: 0.55, overdriveGainMult: 0.35 },
+  },
+
+  // ===================== MYTHIC (4) =====================
   {
     id: 'rel_stellar_heart',
     name: 'Heart of a Dying Star',
     rarity: 'mythic',
     icon: '☀',
     description: 'Radiant relic forged inside a collapsed crimson dwarf.',
-    effectText: '+90% Beam & Drone Damage, +75% Ore Value, +2 Prismatic Ricochets',
-    bonus: { beamDamageMult: 0.9, droneDamageMult: 0.9, valueMult: 0.75, prismaticAdd: 2 },
+    effectText: '+50% Beam & Drone Damage, +42% Ore Value, +1 Prismatic Ricochet',
+    bonus: { beamDamageMult: 0.5, droneDamageMult: 0.5, valueMult: 0.42, prismaticAdd: 1 },
   },
   {
     id: 'rel_genesis_cube',
@@ -118,8 +189,61 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     rarity: 'mythic',
     icon: '✦',
     description: 'A perfect 1×1×1 primordial cube older than the galaxy itself.',
-    effectText: '+1.6 Voxel Radius, +100% Core Damage, +18% Temporal Echo, +50% Overdrive',
-    bonus: { miningRadiusAdd: 1.6, coreDamageMult: 1.0, echoChanceAdd: 0.18, overdriveGainMult: 0.5 },
+    effectText: '+0.8 Voxel Radius, +65% Core Damage, +12% Echo, +35% Overdrive',
+    bonus: { miningRadiusAdd: 0.8, coreDamageMult: 0.65, echoChanceAdd: 0.12, overdriveGainMult: 0.35 },
+  },
+  {
+    id: 'rel_dyson_key',
+    name: 'Dyson Architect Key',
+    rarity: 'mythic',
+    icon: '🔑',
+    description: 'Master override key recovered from a Type-II megastructure.',
+    effectText: '+55% Drone Damage, +40% Drone Speed & +45% Ore Value',
+    bonus: { droneDamageMult: 0.55, droneSpeedMult: 0.4, valueMult: 0.45 },
+  },
+  {
+    id: 'rel_void_mirror',
+    name: 'Obsidian Void Mirror',
+    rarity: 'mythic',
+    icon: '◈',
+    description: 'Reflects strikes across parallel dark-matter strata.',
+    effectText: '+2 Prismatic Ricochets, +14% Temporal Echo & +1.6x Crit Multiplier',
+    bonus: { prismaticAdd: 2, echoChanceAdd: 0.14, critMultAdd: 1.6 },
+  },
+
+  // ===================== COSMIC (3 — Galaxy IV Endgame) =====================
+  {
+    id: 'rel_omega_prism',
+    name: 'Chronos-Ω Singularity Lens',
+    rarity: 'cosmic',
+    icon: '⚛',
+    description: 'Warps local spacetime into an unstoppable excavation aperture.',
+    effectText: '+1.2 Voxel Radius, +85% Beam Damage & +75% Ore Value',
+    bonus: { miningRadiusAdd: 1.2, beamDamageMult: 0.85, valueMult: 0.75 },
+  },
+  {
+    id: 'rel_eternal_fleet',
+    name: 'Sovereign Armada Core',
+    rarity: 'cosmic',
+    icon: '👑',
+    description: 'Quantum hive-mind orchestrating every orbital vessel in unison.',
+    effectText: '+90% Drone Damage, +60% Drone Speed & +18% Temporal Echo',
+    bonus: { droneDamageMult: 0.9, droneSpeedMult: 0.6, echoChanceAdd: 0.18 },
+  },
+  {
+    id: 'rel_akashic_shard',
+    name: 'Akashic Void Shard',
+    rarity: 'cosmic',
+    icon: '🌌',
+    description: 'Contains the blueprint of every celestial body in the multiverse.',
+    effectText: '+75% Beam/Drone/Value/Core Damage & +2 Prismatic Ricochets',
+    bonus: {
+      beamDamageMult: 0.75,
+      droneDamageMult: 0.75,
+      valueMult: 0.75,
+      coreDamageMult: 0.75,
+      prismaticAdd: 2,
+    },
   },
 ];
 
@@ -128,14 +252,15 @@ export const RELIC_MAP: Record<string, RelicModuleDef> = Object.fromEntries(
 );
 
 /**
- * Rolls a random Relic Module weighted by celestial body tier.
+ * Rolls a random Relic Module weighted cleanly by celestial body tier (1..16+).
  */
 export function rollRelicDrop(bodyTier: number, ownedIds: string[]): RelicModuleDef {
   const r = Math.random();
   let rarity: RelicRarity = 'common';
-  if (bodyTier >= 6 && r > 0.86) rarity = 'mythic';
-  else if (bodyTier >= 4 && r > 0.65) rarity = 'epic';
-  else if (bodyTier >= 2 && r > 0.38) rarity = 'rare';
+  if (bodyTier >= 13 && r > 0.84) rarity = 'cosmic';
+  else if (bodyTier >= 9 && r > 0.76) rarity = 'mythic';
+  else if (bodyTier >= 6 && r > 0.58) rarity = 'epic';
+  else if (bodyTier >= 3 && r > 0.36) rarity = 'rare';
 
   const pool = RELIC_MODULES.filter((m) => m.rarity === rarity);
   const unowned = pool.filter((m) => !ownedIds.includes(m.id));
