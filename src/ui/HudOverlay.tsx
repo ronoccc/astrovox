@@ -105,6 +105,26 @@ export const HudOverlay: React.FC<Props> = ({
             </div>
             <div className="body-name">{body.name}</div>
             <div className="body-class">{body.classification}</div>
+            {body.traits && body.traits.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                {body.traits.map((t) => (
+                  <span
+                    key={t}
+                    style={{
+                      fontSize: 10,
+                      fontFamily: 'var(--font-mono)',
+                      padding: '1px 6px',
+                      borderRadius: 6,
+                      background: 'rgba(192, 132, 252, 0.16)',
+                      border: '1px solid rgba(192, 132, 252, 0.35)',
+                      color: '#e9d5ff',
+                    }}
+                  >
+                    {t}
+                  </span>
+                ))}
+              </div>
+            )}
 
             <div className="scale-meter">
               <div className="scale-row">
@@ -442,9 +462,9 @@ export const HudOverlay: React.FC<Props> = ({
                   ? store.launchEndlessSector(state.endlessSectorLevel)
                   : body.id.startsWith('custom-')
                     ? store.launchCustomBody(body)
-                    : store.selectBody(body.id, true)
+                    : store.selectBody(body.id, true, true)
               }
-              title="Regenerate Fresh Celestial Body"
+              title="Roll New Procedural Planet Variant in Current Tier"
             >
               <RefreshCw size={16} />
             </button>

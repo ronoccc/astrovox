@@ -1,5 +1,5 @@
-import { CelestialBodyDef } from '../game/CelestialBodies';
-import { fbm3D, noise3D } from './Noise';
+import { BodyBiomeOverlay, CelestialBodyDef } from '../game/CelestialBodies';
+import { fbm3D, mulberry32, noise3D } from './Noise';
 import { MaterialId } from './VoxelConstants';
 
 export interface GeneratedBodyStats {
@@ -27,73 +27,145 @@ export function generateCelestialBody(
 
   const veinThreshold = Math.max(0.66, 0.8 - rareVeinBoost * 0.015);
   const relicThreshold = Math.max(0.9, 0.962 - relicBoost * 0.008);
+  const morph = body.morphology ?? 'sphere';
+  const biome: BodyBiomeOverlay = body.biomeOverlay ?? 'native';
+  const rand = mulberry32(seed ^ 0x9e3779b9);
+
+  // Pre-compute deterministic surface craters for 'cratered' morphology
+  const craters: { cx: number; cy: number; cz: number; cr: number }[] = [];
+  if (morph === 'cratered') {
+    const numCraters = 5 + (seed % 4);
+    for (let i = 0; i < numCraters; i++) {
+      const u = rand() * 2 - 1;
+      const th = rand() * Math.PI * 2;
+      const s = Math.sqrt(1 - u * u);
+      craters.push({
+        cx: s * Math.cos(th) * R,
+        cy: u * R,
+        cz: s * Math.sin(th) * R,
+        cr: R * (0.24 + rand() * 0.22),
+      });
+    }
+  }
 
   let totalVoxels = 0;
   let coreVoxels = 0;
-  const rMax = R + 1.8;
+  const rMax = R + (morph === 'twin_lobe' || morph === 'oblate' ? R * 0.25 + 2 : 1.8);
   const rMaxSq = rMax * rMax;
+  const rLoop = Math.ceil(rMax);
   const innerNoRelief = Math.max(0, R - 2.6);
 
-  for (let y = -rInt; y <= rInt; y++) {
+  for (let y = -rLoop; y <= rLoop; y++) {
     const dy = y + 0.5;
     const dySq = dy * dy;
     if (dySq > rMaxSq) continue;
-    for (let z = -rInt; z <= rInt; z++) {
+    for (let z = -rLoop; z <= rLoop; z++) {
       const dz = z + 0.5;
       const yzSq = dySq + dz * dz;
       if (yzSq > rMaxSq) continue;
-      const xLim = Math.min(rInt, Math.ceil(Math.sqrt(rMaxSq - yzSq)));
+      const xLim = Math.min(rLoop, Math.ceil(Math.sqrt(rMaxSq - yzSq)));
       for (let x = -xLim; x <= xLim; x++) {
         const dx = x + 0.5;
         const distSq = dx * dx + yzSq;
         if (distSq > rMaxSq) continue;
         const dist = Math.sqrt(distSq);
 
+        // Always keep the glowing planetary core intact
+        let isCore = dist <= coreR;
         let effectiveR = R;
-        // Special non-spherical geometric silhouettes for Apex megastructures!
-        if (body.id === 'forge-prime') {
-          // Brushed-steel Dyson Megacube (Chebyshev L-infinity norm blended with slight chamfer!)
-          const cheb = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz));
-          if (cheb > R * 0.84) continue;
-        } else if (body.id === 'nyx-void') {
-          // Sculpted geometric Void Octahedron Monolith (L1 norm!)
-          const manhattan = Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
-          if (manhattan > R * 1.18) continue;
-        } else if (dist > innerNoRelief) {
-          if (body.id === 'pebble-7' || body.id === 'vesta-iv') {
-            const n = fbm3D(dx * 0.24, dy * 0.24, dz * 0.24, seed, 2);
-            effectiveR = R * (0.82 + n * 0.34);
-          } else if (body.id === 'ceres-minor') {
-            const n = fbm3D(dx * 0.16, dy * 0.16, dz * 0.16, seed, 3);
-            effectiveR = R * (0.86 + n * 0.26);
-          } else if (body.id === 'halley-x') {
-            const n = fbm3D(dx * 0.14, dy * 0.14, dz * 0.14, seed, 3);
-            effectiveR = R * (0.84 + n * 0.3);
-          } else if (body.id === 'selene' || body.id === 'io-ignis') {
-            const crater = noise3D(dx * 0.14, dy * 0.14, dz * 0.14, seed + 55);
-            effectiveR = R + (crater < 0.24 ? -1.4 : crater > 0.78 ? 0.5 : 0);
-          } else if (body.id === 'terravox' || body.id === 'aurelia') {
-            const cont = fbm3D(dx * 0.08, dy * 0.08, dz * 0.08, seed, 3);
-            effectiveR = R + (cont > 0.54 ? (cont - 0.54) * 3.5 : 0);
-          } else if (body.id === 'sol-ignis' || body.id === 'rigel-blue') {
-            const flare = noise3D(dx * 0.09, dy * 0.09, dz * 0.09, seed + 17);
-            effectiveR = R + (flare - 0.5) * 2.2;
-          } else if (body.id === 'aethelgard' || body.id === 'chronos-omega') {
-            const rib =
-              Math.abs(Math.sin(dx * 0.17)) < 0.12 ||
-              Math.abs(Math.sin(dy * 0.17)) < 0.12 ||
-              Math.abs(Math.sin(dz * 0.17)) < 0.12;
-            effectiveR = R + (rib ? 0.9 : -0.35);
+        let isGeodeWall = false;
+
+        if (!isCore) {
+          // 1. Apply Procedural 3D Morphology Silhouette
+          if (body.id === 'forge-prime') {
+            const cheb = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz));
+            if (cheb > R * 0.84) continue;
+          } else if (body.id === 'nyx-void' || morph === 'faceted') {
+            const manhattan = Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
+            if (manhattan > R * 1.24 || dist > R * 1.05) continue;
+          } else if (morph === 'oblate') {
+            const obDist = Math.sqrt(dx * dx * 0.8 + dy * dy * 1.65 + dz * dz * 0.8);
+            if (obDist > R) continue;
+          } else if (morph === 'twin_lobe') {
+            const off = R * 0.44;
+            const lobeR = R * 0.7;
+            const dA = Math.sqrt((dx - off) * (dx - off) + dy * dy + dz * dz);
+            const dB = Math.sqrt((dx + off) * (dx + off) + dy * dy + dz * dz);
+            const neck = Math.sqrt(dy * dy + dz * dz);
+            const inBridge = Math.abs(dx) <= off && neck <= R * 0.34;
+            if (dA > lobeR && dB > lobeR && !inBridge) continue;
+          } else if (morph === 'hollow_geode') {
+            if (dist > R) continue;
+            // Carve a hollow crystal-lined cavern between core and outer shell!
+            const cavernOuter = R * 0.66;
+            const cavernInner = coreR + 1.5;
+            if (dist < cavernOuter && dist > cavernInner) {
+              // Leave a couple natural stone pillars connecting core to shell
+              const pillar = Math.abs(dx) < 1.2 && Math.abs(dz) < 1.2;
+              if (!pillar) continue;
+            }
+            if (dist >= cavernOuter && dist <= cavernOuter + 1.8) {
+              isGeodeWall = true;
+            }
+          } else if (morph === 'fissured') {
+            if (dist > R) continue;
+            // Deep winding equatorial/diagonal tectonic rift canyon!
+            const riftWave = Math.sin(dx * 0.16 + seed) * (R * 0.16) + Math.cos(dz * 0.14) * (R * 0.12);
+            const riftDist = Math.abs(dy - riftWave);
+            if (dist > coreR + 1.6 && riftDist < Math.max(1.2, R * 0.12)) {
+              continue;
+            }
+          } else if (dist > innerNoRelief) {
+            if (body.id === 'pebble-7' || body.id === 'vesta-iv') {
+              const n = fbm3D(dx * 0.24, dy * 0.24, dz * 0.24, seed, 2);
+              effectiveR = R * (0.82 + n * 0.34);
+            } else if (body.id === 'ceres-minor') {
+              const n = fbm3D(dx * 0.16, dy * 0.16, dz * 0.16, seed, 3);
+              effectiveR = R * (0.86 + n * 0.26);
+            } else if (body.id === 'halley-x') {
+              const n = fbm3D(dx * 0.14, dy * 0.14, dz * 0.14, seed, 3);
+              effectiveR = R * (0.84 + n * 0.3);
+            } else if (body.id === 'selene' || body.id === 'io-ignis') {
+              const crater = noise3D(dx * 0.14, dy * 0.14, dz * 0.14, seed + 55);
+              effectiveR = R + (crater < 0.24 ? -1.4 : crater > 0.78 ? 0.5 : 0);
+            } else if (body.id === 'terravox' || body.id === 'aurelia') {
+              const cont = fbm3D(dx * 0.08, dy * 0.08, dz * 0.08, seed, 3);
+              effectiveR = R + (cont > 0.54 ? (cont - 0.54) * 3.5 : 0);
+            } else if (body.id === 'sol-ignis' || body.id === 'rigel-blue') {
+              const flare = noise3D(dx * 0.09, dy * 0.09, dz * 0.09, seed + 17);
+              effectiveR = R + (flare - 0.5) * 2.2;
+            } else if (body.id === 'aethelgard' || body.id === 'chronos-omega') {
+              const rib =
+                Math.abs(Math.sin(dx * 0.17)) < 0.12 ||
+                Math.abs(Math.sin(dy * 0.17)) < 0.12 ||
+                Math.abs(Math.sin(dz * 0.17)) < 0.12;
+              effectiveR = R + (rib ? 0.9 : -0.35);
+            }
+
+            if (dist > effectiveR) continue;
           }
 
-          if (dist > effectiveR) continue;
+          // Scooped impact craters for 'cratered' morphology
+          if (morph === 'cratered' && dist > coreR + 1.5) {
+            let scooped = false;
+            for (const c of craters) {
+              const cd = Math.hypot(dx - c.cx, dy - c.cy, dz - c.cz);
+              if (cd < c.cr) {
+                scooped = true;
+                break;
+              }
+            }
+            if (scooped) continue;
+          }
         }
 
         let mat: MaterialId;
 
-        if (dist <= coreR) {
+        if (isCore) {
           mat = MaterialId.CoreMatter;
           coreVoxels++;
+        } else if (isGeodeWall) {
+          mat = biome === 'emerald_spire' ? MaterialId.CopperOre : MaterialId.AmethystOre;
         } else {
           const depthRatio = (dist - coreR) / Math.max(1, effectiveR - coreR);
           const veinNoise = noise3D(dx * 0.26, dy * 0.26, dz * 0.26, seed + 303);
@@ -103,6 +175,9 @@ export function generateCelestialBody(
             mat = MaterialId.AncientRelic;
           } else {
             mat = pickStratumMaterial(body.id, dx, dy, dz, depthRatio, veinNoise, veinThreshold, seed);
+            if (biome !== 'native') {
+              mat = applyBiomeOverlay(mat, biome, veinNoise, depthRatio);
+            }
           }
         }
 
@@ -112,7 +187,82 @@ export function generateCelestialBody(
     }
   }
 
-  let boundRadius = rInt + 1;
+  let boundRadius = rLoop + 1;
+
+  // Crystal Spires protruding outward for 'spired' morphology!
+  if (morph === 'spired') {
+    const spireCount = 7 + (seed % 5);
+    const spireLen = Math.max(3, Math.round(R * 0.42));
+    boundRadius = Math.max(boundRadius, Math.ceil(R + spireLen + 2));
+    const spireMat =
+      biome === 'emerald_spire'
+        ? MaterialId.CopperOre
+        : biome === 'obsidian_ember'
+          ? MaterialId.IronOre
+          : biome === 'cryo_glacier'
+            ? MaterialId.CryoIce
+            : MaterialId.AmethystOre;
+
+    for (let i = 0; i < spireCount; i++) {
+      const u = rand() * 2 - 1;
+      const th = rand() * Math.PI * 2;
+      const s = Math.sqrt(1 - u * u);
+      const nx = s * Math.cos(th);
+      const ny = u;
+      const nz = s * Math.sin(th);
+
+      for (let step = 0; step <= spireLen; step++) {
+        const t = step / spireLen;
+        const rad = Math.max(0.6, (1 - t) * Math.max(1.2, R * 0.16));
+        const cx = nx * (R * 0.88 + step);
+        const cy = ny * (R * 0.88 + step);
+        const cz = nz * (R * 0.88 + step);
+        const rC = Math.ceil(rad);
+        for (let oy = -rC; oy <= rC; oy++) {
+          for (let oz = -rC; oz <= rC; oz++) {
+            for (let ox = -rC; ox <= rC; ox++) {
+              if (ox * ox + oy * oy + oz * oz <= rad * rad) {
+                setVoxel(Math.round(cx + ox), Math.round(cy + oy), Math.round(cz + oz), spireMat);
+                totalVoxels++;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Orbiting harvestable 1x1x1 Voxel Moonlets!
+  if (body.moonletCount && body.moonletCount > 0) {
+    const moonDist = R + Math.max(6, Math.round(R * 0.35));
+    const moonR = Math.max(2.2, Math.min(4.8, R * 0.16));
+    const mInt = Math.ceil(moonR);
+    boundRadius = Math.max(boundRadius, Math.ceil(moonDist + moonR + 2));
+
+    for (let m = 0; m < body.moonletCount; m++) {
+      const angle = (seed % 6) + m * Math.PI * 1.15;
+      const mx = Math.round(Math.cos(angle) * moonDist);
+      const my = Math.round((m % 2 === 0 ? 1 : -1) * R * 0.25);
+      const mz = Math.round(Math.sin(angle) * moonDist);
+
+      for (let dy = -mInt; dy <= mInt; dy++) {
+        for (let dz = -mInt; dz <= mInt; dz++) {
+          for (let dx = -mInt; dx <= mInt; dx++) {
+            const d = Math.hypot(dx, dy, dz);
+            if (d > moonR) continue;
+            const mat =
+              d < moonR * 0.48
+                ? MaterialId.AmethystOre
+                : (dx + dy + dz) % 5 === 0
+                  ? MaterialId.IronOre
+                  : MaterialId.Basalt;
+            setVoxel(mx + dx, my + dy, mz + dz, mat);
+            totalVoxels++;
+          }
+        }
+      }
+    }
+  }
 
   // Special Feature 1: Halley-X 1x1x1 Crystal Comet Tail streaming along +X/+Z
   if (body.hasCometTail) {
@@ -184,7 +334,8 @@ export function generateCelestialBody(
           const band = Math.sin(dist2D * 0.75);
           if (ringDensity < 0.45 || band < -0.52) continue;
 
-          const wave = Math.round(Math.sin(a * 0.04) * 0.8);
+          const tilt = body.ringTilt ?? 0;
+          const wave = Math.round(Math.sin(a * 0.04) * 0.8 + b * Math.sin(tilt));
           const mat =
             body.id === 'cryon-ix'
               ? ringDensity > 0.76
@@ -211,6 +362,35 @@ export function generateCelestialBody(
   }
 
   return { totalVoxels, coreVoxels, boundRadius };
+}
+
+function applyBiomeOverlay(
+  baseMat: MaterialId,
+  biome: BodyBiomeOverlay,
+  veinNoise: number,
+  depthRatio: number,
+): MaterialId {
+  switch (biome) {
+    case 'obsidian_ember':
+      if (veinNoise > 0.7) return MaterialId.IronOre;
+      if (depthRatio > 0.65 && baseMat === MaterialId.Regolith) return MaterialId.Basalt;
+      return baseMat;
+    case 'amethyst_geode':
+      if (veinNoise > 0.68) return MaterialId.AmethystOre;
+      return baseMat;
+    case 'emerald_spire':
+      if (veinNoise > 0.69) return MaterialId.CopperOre;
+      return baseMat;
+    case 'cryo_glacier':
+      if (depthRatio > 0.78 && veinNoise > 0.45) return MaterialId.CryoIce;
+      return baseMat;
+    case 'gilded_alloy':
+      if (depthRatio > 0.72 && veinNoise > 0.62) return MaterialId.Bedrock;
+      if (veinNoise > 0.76) return MaterialId.GoldOre;
+      return baseMat;
+    default:
+      return baseMat;
+  }
 }
 
 function pickStratumMaterial(

@@ -1,5 +1,23 @@
 import { MaterialId } from '../engine/VoxelConstants';
 
+export type BodyMorphology =
+  | 'sphere'
+  | 'oblate'
+  | 'twin_lobe'
+  | 'cratered'
+  | 'spired'
+  | 'fissured'
+  | 'hollow_geode'
+  | 'faceted';
+
+export type BodyBiomeOverlay =
+  | 'native'
+  | 'obsidian_ember'
+  | 'amethyst_geode'
+  | 'emerald_spire'
+  | 'cryo_glacier'
+  | 'gilded_alloy';
+
 export interface CelestialBodyDef {
   id: string;
   tier: number;
@@ -13,6 +31,16 @@ export interface CelestialBodyDef {
   radius: number;
   /** Core radius in 1x1x1 base voxel units */
   coreRadius: number;
+  /** Procedural 3D silhouette morphology */
+  morphology?: BodyMorphology;
+  /** Procedural surface biome tint/strata remix */
+  biomeOverlay?: BodyBiomeOverlay;
+  /** Optional harvestable 1x1x1 voxel moonlets orbiting outside the main body */
+  moonletCount?: number;
+  /** Optional tilt angle (radians) for planetary rings */
+  ringTilt?: number;
+  /** Human-readable procedural trait tags shown in HUD */
+  traits?: string[];
   /** Special structural features built from exact 1x1x1 voxels */
   hasRing?: boolean;
   ringInnerRadius?: number;

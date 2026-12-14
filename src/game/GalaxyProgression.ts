@@ -1,4 +1,4 @@
-import { CelestialBodyDef } from './CelestialBodies';
+import { BodyBiomeOverlay, BodyMorphology, CelestialBodyDef } from './CelestialBodies';
 import { MaterialId } from '../engine/VoxelConstants';
 
 export interface GalaxyDef {
@@ -120,10 +120,30 @@ export const PLANETARY_MUTATORS: PlanetaryMutator[] = [
 
 const SUFFIX_LETTERS = ['α', 'β', 'γ', 'δ', 'ε', 'ζ', 'κ', 'λ', 'σ', 'Ω'];
 
+const MORPHOLOGIES: { id: BodyMorphology; label: string }[] = [
+  { id: 'sphere', label: 'Classic World' },
+  { id: 'oblate', label: 'Fast-Spin Oblate' },
+  { id: 'twin_lobe', label: 'Contact Binary' },
+  { id: 'cratered', label: 'Scarred Crater' },
+  { id: 'spired', label: 'Crystal Spires' },
+  { id: 'fissured', label: 'Tectonic Rift' },
+  { id: 'hollow_geode', label: 'Hollow Geode' },
+  { id: 'faceted', label: 'Relic Polyhedron' },
+];
+
+const BIOME_OVERLAYS: { id: BodyBiomeOverlay; label: string }[] = [
+  { id: 'native', label: 'Native Strata' },
+  { id: 'obsidian_ember', label: 'Magma Veined' },
+  { id: 'amethyst_geode', label: 'Amethyst Geode' },
+  { id: 'emerald_spire', label: 'Emerald Crystal' },
+  { id: 'cryo_glacier', label: 'Cryo Frosted' },
+  { id: 'gilded_alloy', label: 'Gilded Alloy' },
+];
+
 /**
- * Procedurally generates a fresh celestial body instance that strictly fits within
- * its archetype's 1x1x1 base voxel unit ladder, with a unique designation, seed,
- * and optional Planetary Mutator for replayable variety.
+ * Procedurally generates a fresh, visually unique celestial body instance within its archetype's
+ * 1x1x1 base voxel scale tier — combining 8 distinct 3D morphologies, 6 biome overlays,
+ * tilted rings, orbiting harvestable voxel moonlets, and Planetary Mutators!
  */
 export function instantiateProceduralArchetype(
   archetype: CelestialBodyDef,
@@ -131,27 +151,46 @@ export function instantiateProceduralArchetype(
 ): CelestialBodyDef {
   if (variantIndex <= 0) return archetype;
 
-  const seed = (archetype.seed + variantIndex * 7919) >>> 0;
-  const mutator = PLANETARY_MUTATORS[seed % PLANETARY_MUTATORS.length];
+  // Deterministic LCG mix for rich variety per variantIndex
+  const seed = (Math.imul(archetype.seed ^ variantIndex, 2654435761) + variantIndex * 7919) >>> 0;
+  const h1 = (seed >>> 3) & 0xffff;
+  const h2 = (seed >>> 11) & 0xffff;
+  const h3 = (seed >>> 19) & 0xffff;
+
+  const mutator = PLANETARY_MUTATORS[h1 % PLANETARY_MUTATORS.length];
+  const morph = MORPHOLOGIES[h2 % MORPHOLOGIES.length];
+  const biome = BIOME_OVERLAYS[h3 % BIOME_OVERLAYS.length];
   const letter = SUFFIX_LETTERS[variantIndex % SUFFIX_LETTERS.length];
   const num = (seed % 89) + 11;
 
   // Subtle +/- 2 voxel diameter variance while preserving archetype scale tier & 1x1x1 base unit
   const diamJitter = ((seed % 3) - 1) * 2;
-  const diameter = Math.max(9, Math.min(129, archetype.diameter + diamJitter));
+  const diameter = Math.max(9, Math.min(195, archetype.diameter + diamJitter));
   const radius = diameter / 2;
   const coreRadius = Math.max(1.6, archetype.coreRadius * (diameter / archetype.diameter));
 
   const addRing = Boolean(mutator.extraRing && !archetype.hasRing && diameter >= 17);
+  const ringTilt = (((seed % 11) - 5) / 5) * 0.42; // -24 deg to +24 deg
+  const moonletCount = diameter >= 17 && (h3 % 3 === 0) ? (h1 % 2) + 1 : 0;
+
+  const traits: string[] = [morph.label];
+  if (biome.id !== 'native') traits.push(biome.label);
+  traits.push(mutator.name);
+  if (moonletCount > 0) traits.push(`${moonletCount} Moonlet${moonletCount > 1 ? 's' : ''}`);
 
   return {
     ...archetype,
     name: `${archetype.name.split(' ')[0]}-${num}${letter}`,
-    subtitle: `[${mutator.name}] ${mutator.description} • ${archetype.subtitle}`,
+    subtitle: `${traits.join(' • ')} — ${mutator.description}`,
     diameter,
     radius,
     coreRadius,
     seed,
+    morphology: morph.id,
+    biomeOverlay: biome.id,
+    moonletCount,
+    ringTilt,
+    traits,
     hasRing: archetype.hasRing || addRing,
     ringInnerRadius: archetype.ringInnerRadius ?? Math.round(radius * 1.28),
     ringOuterRadius: archetype.ringOuterRadius ?? Math.round(radius * 1.5),
