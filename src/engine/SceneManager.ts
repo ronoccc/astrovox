@@ -101,6 +101,7 @@ export class SceneManager {
 
   private rafId = 0;
   private lastTime = 0;
+  private bgTickAccum = 0;
   private perfSampleFrames = 0;
   private perfSampleAccum = 0;
   private popupSeq = 1;
@@ -768,7 +769,12 @@ export class SceneManager {
       } else if (body.id.startsWith('custom-')) {
         this.store.launchCustomBody(body);
       } else {
-        this.store.selectBody(body.id, true);
+        const s = this.store.getState();
+        const shouldAdvance =
+          s.settings.autoAdvanceBody && s.completedResearch.includes('res_auto_warp');
+        const nextId = shouldAdvance ? this.store.getHighestUnlockedBodyId() : body.id;
+        // Generate a fresh procedural variant within the archetype on every respawn!
+        this.store.selectBody(nextId, true, nextId === body.id);
       }
     }
   }
@@ -1357,6 +1363,28 @@ export class SceneManager {
     // Update orbiting Voxel Mothership & Dynamic Cosmic Events
     this.mothership.update(dt, body.radius, this.camera.position);
     this.updateCosmicEvents(dt, body);
+
+    // 1-second Background Progression Tick (Multi-Planet Fleets, Research Lab, Auto-Smelt, Auto-Buy, Auto-Overdrive)
+    this.bgTickAccum += dt;
+    if (this.bgTickAccum >= 1.0) {
+      const stepSec = this.bgTickAccum;
+      this.bgTickAccum = 0;
+      this.store.tickBackgroundSystems(stepSec);
+
+      const st = this.store.getState();
+      if (
+        st.settings.autoOverdrive &&
+        st.completedResearch.includes('res_auto_overdrive') &&
+        this.store.telemetry.overdriveCharge >= 100 &&
+        !this.implosionActive
+      ) {
+        this.triggerSuperWeapon(
+          this.store.getStats().scoutCount > 0 && this.store.telemetry.swarmFrenzyRemaining <= 0
+            ? 'swarm_frenzy'
+            : 'antimatter_bomb',
+        );
+      }
+    }
 
     // Idle Auto-Collapse when enabled and Core is shattered
     if (

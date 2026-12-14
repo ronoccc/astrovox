@@ -121,4 +121,48 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     });
     expect(store.getStats().valueMultiplier).toBeCloseTo(beforeFlare * 2, 4);
   });
+
+  it('supports Refinery Smelting, Multi-Planet Fleets, Procedural Variants & Layer 2/3 Prestige', () => {
+    const store = new GameStore();
+
+    // Mine Iron Ore to stock Raw Ore and smelt Reinforced Ferrium
+    store.recordBrokenVoxels(Array(25).fill(MaterialId.IronOre), true);
+    expect(store.getState().rawOres.iron).toBeGreaterThanOrEqual(25);
+    const dmgBefore = store.getStats().beamDamage;
+    expect(store.smeltAlloy('alloy_ferrium')).toBe(true);
+    expect(store.getStats().beamDamage).toBeGreaterThan(dmgBefore);
+
+    // Multi-Planet Idle Fleet assignment & background harvest tick
+    expect(store.assignFleetShip('pebble-7', 1)).toBe(true);
+    const credBefore = store.getState().credits;
+    store.tickBackgroundSystems(5);
+    expect(store.getState().credits).toBeGreaterThan(credBefore);
+
+    // Procedural variant generation within Pebble-7 archetype
+    store.selectBody('pebble-7', true, true);
+    const variantBody = store.getCurrentBody();
+    expect(variantBody.name).not.toBe('Pebble-7');
+    expect(variantBody.diameter).toBeGreaterThanOrEqual(7);
+
+    // Layer 2 Singularity & Layer 3 Ascension unlock path
+    store.handleCoreShattered();
+    store.selectBody('ceres-minor');
+    store.handleCoreShattered();
+    store.selectBody('halley-x');
+    store.handleCoreShattered();
+    store.selectBody('selene');
+    store.handleCoreShattered();
+    expect(store.triggerSupernova()).toBe(true);
+    expect(store.triggerSupernova()).toBe(true);
+    expect(store.canSingularity()).toBe(true);
+    expect(store.triggerGalacticSingularity()).toBe(true);
+    expect(store.getState().singularityCores).toBeGreaterThan(0);
+    expect(store.buyCosmicPerk('sing_power')).toBe(true);
+
+    // 2nd Singularity unlocks Layer 3 Cosmic Ascension
+    expect(store.triggerGalacticSingularity()).toBe(true);
+    expect(store.canAscend()).toBe(true);
+    expect(store.triggerCosmicAscension()).toBe(true);
+    expect(store.getState().ascensionShards).toBeGreaterThan(0);
+  });
 });

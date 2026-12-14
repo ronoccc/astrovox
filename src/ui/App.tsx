@@ -4,11 +4,14 @@ import { audioManager } from '../game/AudioManager';
 import { GameStore } from '../game/GameStore';
 import { BloxiconModal } from './BloxiconModal';
 import { ConstellationTree } from './ConstellationTree';
+import { FleetModal } from './FleetModal';
 import { ForgeModal } from './ForgeModal';
 import { HudModalKind, HudOverlay } from './HudOverlay';
 import { MilestonesModal } from './MilestonesModal';
 import { PrestigeModal } from './PrestigeModal';
+import { RefineryModal } from './RefineryModal';
 import { RelicsModal } from './RelicsModal';
+import { ResearchModal } from './ResearchModal';
 import { SettingsModal } from './SettingsModal';
 import { StarmapModal } from './StarmapModal';
 
@@ -122,6 +125,15 @@ export const App: React.FC = () => {
       )}
       {activeModal === 'starmap' && (
         <StarmapModal store={store} onClose={() => setActiveModal(null)} />
+      )}
+      {activeModal === 'refinery' && (
+        <RefineryModal store={store} onClose={() => setActiveModal(null)} />
+      )}
+      {activeModal === 'fleet' && (
+        <FleetModal store={store} onClose={() => setActiveModal(null)} />
+      )}
+      {activeModal === 'research' && (
+        <ResearchModal store={store} onClose={() => setActiveModal(null)} />
       )}
       {activeModal === 'relics' && (
         <RelicsModal store={store} onClose={() => setActiveModal(null)} />

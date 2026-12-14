@@ -129,13 +129,13 @@ export const StarmapModal: React.FC<Props> = ({ store, onClose }) => {
                         className="buy-btn"
                         style={{ width: '100%', display: 'inline-flex', justifyContent: 'center', gap: 6 }}
                         onClick={() => {
-                          store.selectBody(body.id, true);
+                          store.selectBody(body.id, true, isCurrent);
                           onClose();
                         }}
                       >
                         {isCurrent ? (
                           <>
-                            <RefreshCw size={14} /> Regenerate Fresh Body
+                            <RefreshCw size={14} /> Spawn New Procedural Variant
                           </>
                         ) : (
                           'Warp & Mine'

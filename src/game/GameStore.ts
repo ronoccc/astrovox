@@ -1,6 +1,18 @@
 import { CELESTIAL_BODIES, CelestialBodyDef, getBodyById } from './CelestialBodies';
 import { createEndlessBody } from './CustomBodyForge';
+import {
+  instantiateProceduralArchetype,
+  materialToRawOre,
+  RawOreKey,
+} from './GalaxyProgression';
 import { MILESTONES } from './Milestones';
+import {
+  ALLOY_RECIPES,
+  COSMIC_PERK_MAP,
+  getAlloyCosts,
+  getCosmicPerkCost,
+  RESEARCH_MAP,
+} from './ProgressionSystems';
 import { rollRelicDrop } from './RelicSystem';
 import { CurrencyType, getSkillCost, SKILL_MAP, SKILL_NODES } from './SkillTreeData';
 import { computeEffectiveStats, EffectiveStats } from './StatsCalculator';
@@ -12,6 +24,16 @@ export interface GameSettings {
   showPerfHud: boolean;
   enableShadows: boolean;
   autoCollapse: boolean;
+  autoOverdrive: boolean;
+  autoSmelt: boolean;
+  autoBuySkills: boolean;
+  autoAdvanceBody: boolean;
+}
+
+export interface ActiveResearchState {
+  projectId: string;
+  startedAt: number;
+  endsAt: number;
 }
 
 export interface CosmicEventState {
@@ -34,20 +56,31 @@ export interface SaveState {
   coreShards: number;
   starlight: number;
   astralEssence: number;
+  singularityCores: number;
+  ascensionShards: number;
   totalCreditsEarned: number;
   totalVoxelsMined: number;
   currentBodyId: string;
+  bodyVariantCounters: Record<string, number>;
   unlockedBodyIds: string[];
   crackedBodyIds: string[];
   masteredBodyIds: string[];
   skills: Record<string, number>;
   discoveredMaterials: Record<number, number>; // MaterialId -> total count mined
+  rawOres: Record<RawOreKey, number>;
+  alloys: Record<string, number>;
+  fleetAssignments: Record<string, number>; // bodyId -> assigned capital ships
+  completedResearch: string[];
+  activeResearch: ActiveResearchState | null;
+  cosmicPerks: Record<string, number>;
   ownedRelicIds: string[];
   equippedRelicIds: string[];
   unlockedMilestoneIds: string[];
   blackHoleCount: number;
   endlessSectorLevel: number;
   supernovaCount: number;
+  singularityCount: number;
+  ascensionCount: number;
   settings: GameSettings;
   lastSavedAt: number;
 }
@@ -74,33 +107,61 @@ export interface ToastMessage {
 
 const SAVE_KEY = 'astrovox_save_v1';
 
+function createDefaultRawOres(): Record<RawOreKey, number> {
+  return {
+    iron: 0,
+    emerald: 0,
+    titanium: 0,
+    gold: 0,
+    diamond: 0,
+    quartz: 0,
+    solarite: 0,
+    darkMatter: 0,
+  };
+}
+
 function createDefaultSave(): SaveState {
   return {
-    version: 2,
+    version: 3,
     credits: 0,
     coreShards: 0,
     starlight: 0,
     astralEssence: 0,
+    singularityCores: 0,
+    ascensionShards: 0,
     totalCreditsEarned: 0,
     totalVoxelsMined: 0,
     currentBodyId: CELESTIAL_BODIES[0].id,
+    bodyVariantCounters: {},
     unlockedBodyIds: [CELESTIAL_BODIES[0].id],
     crackedBodyIds: [],
     masteredBodyIds: [],
     skills: {},
     discoveredMaterials: {},
+    rawOres: createDefaultRawOres(),
+    alloys: {},
+    fleetAssignments: {},
+    completedResearch: [],
+    activeResearch: null,
+    cosmicPerks: {},
     ownedRelicIds: [],
     equippedRelicIds: [],
     unlockedMilestoneIds: [],
     blackHoleCount: 0,
     endlessSectorLevel: 1,
     supernovaCount: 0,
+    singularityCount: 0,
+    ascensionCount: 0,
     settings: {
       bloomStrength: 0.48,
       audioVolume: 0.35,
       showPerfHud: true,
       enableShadows: true,
       autoCollapse: false,
+      autoOverdrive: false,
+      autoSmelt: false,
+      autoBuySkills: false,
+      autoAdvanceBody: false,
     },
     lastSavedAt: Date.now(),
   };
@@ -152,6 +213,13 @@ export class GameStore {
       false,
       this.state.unlockedMilestoneIds,
       false,
+      {
+        alloys: this.state.alloys,
+        completedResearch: this.state.completedResearch,
+        cosmicPerks: this.state.cosmicPerks,
+        singularityCount: this.state.singularityCount,
+        ascensionCount: this.state.ascensionCount,
+      },
     );
     if (!initialSave) {
       this.applyOfflineProgress();
@@ -210,12 +278,27 @@ export class GameStore {
         unlockedMilestoneIds: parsed.unlockedMilestoneIds ?? [],
         blackHoleCount: parsed.blackHoleCount ?? 0,
         endlessSectorLevel: parsed.endlessSectorLevel ?? 1,
+        bodyVariantCounters: { ...(parsed.bodyVariantCounters ?? {}) },
+        rawOres: { ...createDefaultRawOres(), ...(parsed.rawOres ?? {}) },
+        alloys: { ...(parsed.alloys ?? {}) },
+        fleetAssignments: { ...(parsed.fleetAssignments ?? {}) },
+        completedResearch: parsed.completedResearch ?? [],
+        activeResearch: parsed.activeResearch ?? null,
+        cosmicPerks: { ...(parsed.cosmicPerks ?? {}) },
+        singularityCores: parsed.singularityCores ?? 0,
+        ascensionShards: parsed.ascensionShards ?? 0,
+        singularityCount: parsed.singularityCount ?? 0,
+        ascensionCount: parsed.ascensionCount ?? 0,
         settings: {
           bloomStrength: parsed.settings?.bloomStrength ?? 0.48,
           audioVolume: parsed.settings?.audioVolume ?? 0.35,
           showPerfHud: parsed.settings?.showPerfHud ?? true,
           enableShadows: parsed.settings?.enableShadows ?? true,
           autoCollapse: parsed.settings?.autoCollapse ?? false,
+          autoOverdrive: parsed.settings?.autoOverdrive ?? false,
+          autoSmelt: parsed.settings?.autoSmelt ?? false,
+          autoBuySkills: parsed.settings?.autoBuySkills ?? false,
+          autoAdvanceBody: parsed.settings?.autoAdvanceBody ?? false,
         },
       };
     } catch {
@@ -265,7 +348,314 @@ export class GameStore {
 
   getCurrentBody(): CelestialBodyDef {
     if (this.activeCustomBody) return this.activeCustomBody;
-    return getBodyById(this.state.currentBodyId);
+    const base = getBodyById(this.state.currentBodyId);
+    const variant = this.state.bodyVariantCounters[base.id] ?? 0;
+    return instantiateProceduralArchetype(base, variant);
+  }
+
+  // ===================== REFINERY & ALLOY SMELTING =====================
+  canSmeltAlloy(recipeId: string): boolean {
+    const recipe = ALLOY_RECIPES.find((r) => r.id === recipeId);
+    if (!recipe) return false;
+    const lv = this.state.alloys[recipeId] ?? 0;
+    if (lv >= recipe.maxLevel) return false;
+    const costs = getAlloyCosts(recipe, lv);
+    for (const [k, amt] of Object.entries(costs)) {
+      if ((this.state.rawOres[k as RawOreKey] ?? 0) < (amt ?? 0)) return false;
+    }
+    return true;
+  }
+
+  smeltAlloy(recipeId: string): boolean {
+    if (!this.canSmeltAlloy(recipeId)) return false;
+    const recipe = ALLOY_RECIPES.find((r) => r.id === recipeId)!;
+    const lv = this.state.alloys[recipeId] ?? 0;
+    const costs = getAlloyCosts(recipe, lv);
+    for (const [k, amt] of Object.entries(costs)) {
+      this.state.rawOres[k as RawOreKey] -= amt ?? 0;
+    }
+    this.state.alloys = { ...this.state.alloys, [recipeId]: lv + 1 };
+    this.recomputeStats();
+    this.scheduleSave();
+    this.emit();
+    return true;
+  }
+
+  // ===================== MULTI-PLANET IDLE FLEET =====================
+  getAssignedFleetCount(): number {
+    return Object.values(this.state.fleetAssignments).reduce((s, n) => s + n, 0);
+  }
+
+  assignFleetShip(bodyId: string, delta: number): boolean {
+    if (!this.state.unlockedBodyIds.includes(bodyId)) return false;
+    const cur = this.state.fleetAssignments[bodyId] ?? 0;
+    const next = cur + delta;
+    if (next < 0) return false;
+    if (delta > 0 && this.getAssignedFleetCount() >= this.stats.maxFleetShips) return false;
+    this.state.fleetAssignments = { ...this.state.fleetAssignments, [bodyId]: next };
+    this.saveNow();
+    this.emit();
+    return true;
+  }
+
+  /**
+   * 1-second background simulation tick:
+   * - Runs Multi-Planet Idle Fleets (credits, raw ores, periodic core shards)
+   * - Completes timed Research Projects
+   * - Runs unlocked Automation (Auto-Smelt, Auto-Buy Credit Skills)
+   */
+  tickBackgroundSystems(dtSec: number): void {
+    let dirty = false;
+
+    // 1. Multi-Planet Idle Fleet background mining
+    const totalShips = this.getAssignedFleetCount();
+    if (totalShips > 0) {
+      let fleetCredits = 0;
+      for (const [bodyId, ships] of Object.entries(this.state.fleetAssignments)) {
+        if (ships <= 0) continue;
+        const b = getBodyById(bodyId);
+        const rate = ships * b.valueMultiplier * this.stats.valueMultiplier * this.stats.fleetOutputMultiplier * 2.5 * dtSec;
+        fleetCredits += rate;
+
+        // Harvest raw ores from each assigned body's signature materials
+        const oreGain = ships * 0.45 * this.stats.rawOreYieldMultiplier * this.stats.fleetOutputMultiplier * dtSec;
+        for (const mat of b.primaryMaterials) {
+          const oreKey = materialToRawOre(mat);
+          if (oreKey) {
+            this.state.rawOres[oreKey] = (this.state.rawOres[oreKey] ?? 0) + oreGain;
+          }
+        }
+
+        // Quantum Fleet Link periodically extracts Core Shards from assigned bodies
+        if (
+          this.state.completedResearch.includes('res_quantum_fleets') &&
+          Math.random() < 0.08 * ships * dtSec
+        ) {
+          this.state.coreShards += Math.max(1, Math.round(b.coreShardReward * 0.15));
+        }
+      }
+      if (fleetCredits >= 1) {
+        const gained = Math.round(fleetCredits);
+        this.state.credits += gained;
+        this.state.totalCreditsEarned += gained;
+        dirty = true;
+      }
+    }
+
+    // 2. Active Research Lab timer
+    if (this.state.activeResearch && Date.now() >= this.state.activeResearch.endsAt) {
+      const pid = this.state.activeResearch.projectId;
+      const def = RESEARCH_MAP[pid];
+      this.state.activeResearch = null;
+      if (!this.state.completedResearch.includes(pid)) {
+        this.state.completedResearch = [...this.state.completedResearch, pid];
+        if (def) {
+          this.pushToast(`RESEARCH COMPLETE — ${def.name.toUpperCase()}`, def.effectText, '#38bdf8');
+        }
+        this.recomputeStats();
+      }
+      dirty = true;
+    }
+
+    // 3. Automation: Auto-Smelt
+    if (
+      this.state.settings.autoSmelt &&
+      this.state.completedResearch.includes('res_auto_smelt')
+    ) {
+      for (const r of ALLOY_RECIPES) {
+        if (this.canSmeltAlloy(r.id)) {
+          this.smeltAlloy(r.id);
+          dirty = true;
+        }
+      }
+    }
+
+    // 4. Automation: Auto-Buy Credit Constellation Skills
+    if (
+      this.state.settings.autoBuySkills &&
+      this.state.completedResearch.includes('res_auto_skills')
+    ) {
+      for (const node of SKILL_NODES) {
+        if (node.currency === 'credits' && this.canAffordSkill(node.id)) {
+          this.buySkill(node.id, false);
+          dirty = true;
+          break;
+        }
+      }
+    }
+
+    if (dirty) {
+      this.scheduleSave();
+      this.emit();
+    }
+  }
+
+  // ===================== RESEARCH LAB =====================
+  canStartResearch(projectId: string): boolean {
+    if (this.state.activeResearch) return false;
+    if (this.state.completedResearch.includes(projectId)) return false;
+    const def = RESEARCH_MAP[projectId];
+    if (!def) return false;
+    if (this.state.credits < def.creditCost) return false;
+    if (this.state.coreShards < def.shardCost) return false;
+    if ((def.starlightCost ?? 0) > this.state.starlight) return false;
+    if ((def.singularityCost ?? 0) > this.state.singularityCores) return false;
+    return true;
+  }
+
+  startResearch(projectId: string): boolean {
+    if (!this.canStartResearch(projectId)) return false;
+    const def = RESEARCH_MAP[projectId]!;
+    this.state.credits -= def.creditCost;
+    this.state.coreShards -= def.shardCost;
+    if (def.starlightCost) this.state.starlight -= def.starlightCost;
+    if (def.singularityCost) this.state.singularityCores -= def.singularityCost;
+
+    const now = Date.now();
+    this.state.activeResearch = {
+      projectId,
+      startedAt: now,
+      endsAt: now + def.durationSec * 1000,
+    };
+    this.saveNow();
+    this.emit();
+    return true;
+  }
+
+  // ===================== LAYERS 2 & 3 PRESTIGE (SINGULARITY & ASCENSION) =====================
+  canSingularity(): boolean {
+    return (
+      this.state.supernovaCount >= 2 ||
+      this.state.crackedBodyIds.includes('sol-ignis') ||
+      this.state.singularityCount > 0
+    );
+  }
+
+  getPendingSingularityCores(): number {
+    if (!this.canSingularity()) return 0;
+    const raw =
+      Math.max(1, Math.floor(this.state.astralEssence / 8) + this.state.supernovaCount) +
+      Math.floor(this.state.crackedBodyIds.length / 2);
+    return Math.max(1, Math.round(raw * this.stats.singularityYieldMultiplier));
+  }
+
+  triggerGalacticSingularity(): boolean {
+    if (!this.canSingularity()) return false;
+    const gain = this.getPendingSingularityCores();
+    const keepResearch = (this.state.cosmicPerks['sing_retain'] ?? 0) > 0;
+
+    this.state = {
+      ...createDefaultSave(),
+      singularityCores: this.state.singularityCores + gain,
+      singularityCount: this.state.singularityCount + 1,
+      ascensionShards: this.state.ascensionShards,
+      ascensionCount: this.state.ascensionCount,
+      cosmicPerks: { ...this.state.cosmicPerks },
+      completedResearch: keepResearch ? [...this.state.completedResearch] : [],
+      masteredBodyIds: [...this.state.masteredBodyIds],
+      discoveredMaterials: { ...this.state.discoveredMaterials },
+      ownedRelicIds: [...this.state.ownedRelicIds],
+      equippedRelicIds: [...this.state.equippedRelicIds],
+      unlockedMilestoneIds: [...this.state.unlockedMilestoneIds],
+      blackHoleCount: this.state.blackHoleCount,
+      endlessSectorLevel: this.state.endlessSectorLevel,
+      settings: { ...this.state.settings },
+    };
+    this.activeCustomBody = null;
+    this.recomputeStats();
+    const firstBody = CELESTIAL_BODIES[0];
+    for (const cb of this.bodyChangeListeners) cb(firstBody, true);
+    this.pushToast(
+      'GALACTIC SINGULARITY COLLAPSE!',
+      `Gained +${gain} Singularity Cores! Spend them in Cosmic Prestige.`,
+      '#c084fc',
+    );
+    this.saveNow();
+    this.emit();
+    return true;
+  }
+
+  canAscend(): boolean {
+    return this.state.singularityCount >= 2 || this.state.ascensionCount > 0;
+  }
+
+  getPendingAscensionShards(): number {
+    if (!this.canAscend()) return 0;
+    return Math.max(
+      1,
+      Math.floor(this.state.singularityCores / 5) + this.state.singularityCount,
+    );
+  }
+
+  triggerCosmicAscension(): boolean {
+    if (!this.canAscend()) return false;
+    const gain = this.getPendingAscensionShards();
+    const keptAscPerks: Record<string, number> = {};
+    for (const [k, v] of Object.entries(this.state.cosmicPerks)) {
+      if (COSMIC_PERK_MAP[k]?.layer === 'ascension') keptAscPerks[k] = v;
+    }
+
+    this.state = {
+      ...createDefaultSave(),
+      ascensionShards: this.state.ascensionShards + gain,
+      ascensionCount: this.state.ascensionCount + 1,
+      cosmicPerks: keptAscPerks,
+      completedResearch: [...this.state.completedResearch],
+      masteredBodyIds: [...this.state.masteredBodyIds],
+      discoveredMaterials: { ...this.state.discoveredMaterials },
+      ownedRelicIds: [...this.state.ownedRelicIds],
+      equippedRelicIds: [...this.state.equippedRelicIds],
+      unlockedMilestoneIds: [...this.state.unlockedMilestoneIds],
+      blackHoleCount: this.state.blackHoleCount,
+      endlessSectorLevel: this.state.endlessSectorLevel,
+      settings: { ...this.state.settings },
+    };
+    this.activeCustomBody = null;
+    this.recomputeStats();
+    const firstBody = CELESTIAL_BODIES[0];
+    for (const cb of this.bodyChangeListeners) cb(firstBody, true);
+    this.pushToast(
+      'COSMIC ASCENSION ACHIEVED!',
+      `Gained +${gain} Ascension Shards! Permanent universe-scale multipliers unlocked.`,
+      '#38f9b5',
+    );
+    this.saveNow();
+    this.emit();
+    return true;
+  }
+
+  buyCosmicPerk(perkId: string): boolean {
+    const def = COSMIC_PERK_MAP[perkId];
+    if (!def) return false;
+    const lv = this.state.cosmicPerks[perkId] ?? 0;
+    if (lv >= def.maxLevel) return false;
+    const cost = getCosmicPerkCost(def, lv);
+    const bal =
+      def.layer === 'singularity' ? this.state.singularityCores : this.state.ascensionShards;
+    if (bal < cost) return false;
+
+    if (def.layer === 'singularity') this.state.singularityCores -= cost;
+    else this.state.ascensionShards -= cost;
+
+    this.state.cosmicPerks = { ...this.state.cosmicPerks, [perkId]: lv + 1 };
+    this.recomputeStats();
+    this.saveNow();
+    this.emit();
+    return true;
+  }
+
+  advanceProceduralVariant(bodyId: string): void {
+    const cur = this.state.bodyVariantCounters[bodyId] ?? 0;
+    this.state.bodyVariantCounters = { ...this.state.bodyVariantCounters, [bodyId]: cur + 1 };
+  }
+
+  getHighestUnlockedBodyId(): string {
+    let best = CELESTIAL_BODIES[0];
+    for (const id of this.state.unlockedBodyIds) {
+      const b = getBodyById(id);
+      if (b.tier > best.tier) best = b;
+    }
+    return best.id;
   }
 
   getMaxRelicSlots(): number {
@@ -470,6 +860,11 @@ export class GameStore {
       }
       earnedCredits += val;
       this.state.discoveredMaterials[mat] = (this.state.discoveredMaterials[mat] ?? 0) + 1;
+      const oreKey = materialToRawOre(mat);
+      if (oreKey) {
+        this.state.rawOres[oreKey] =
+          (this.state.rawOres[oreKey] ?? 0) + this.stats.rawOreYieldMultiplier;
+      }
     }
 
     const rounded = Math.max(1, Math.round(earnedCredits));
@@ -564,11 +959,14 @@ export class GameStore {
     this.emit();
   }
 
-  selectBody(bodyId: string, forceRegenerate = true): void {
+  selectBody(bodyId: string, forceRegenerate = true, newProceduralVariant = false): void {
     if (!this.state.unlockedBodyIds.includes(bodyId)) return;
     this.activeCustomBody = null;
     this.state.currentBodyId = bodyId;
-    const body = getBodyById(bodyId);
+    if (newProceduralVariant) {
+      this.advanceProceduralVariant(bodyId);
+    }
+    const body = this.getCurrentBody();
     for (const cb of this.bodyChangeListeners) cb(body, forceRegenerate);
     this.saveNow();
     this.emit();
@@ -648,6 +1046,12 @@ export class GameStore {
       skills: keptSupernovaSkills,
       masteredBodyIds: [...this.state.masteredBodyIds],
       discoveredMaterials: { ...this.state.discoveredMaterials },
+      singularityCores: this.state.singularityCores,
+      singularityCount: this.state.singularityCount,
+      ascensionShards: this.state.ascensionShards,
+      ascensionCount: this.state.ascensionCount,
+      cosmicPerks: { ...this.state.cosmicPerks },
+      completedResearch: [...this.state.completedResearch],
       ownedRelicIds: [...this.state.ownedRelicIds],
       equippedRelicIds: [...this.state.equippedRelicIds],
       unlockedMilestoneIds: [...this.state.unlockedMilestoneIds],
@@ -710,6 +1114,13 @@ export class GameStore {
       this.telemetry.swarmFrenzyRemaining > 0,
       this.state.unlockedMilestoneIds,
       this.activeEvent?.kind === 'solar_flare',
+      {
+        alloys: this.state.alloys,
+        completedResearch: this.state.completedResearch,
+        cosmicPerks: this.state.cosmicPerks,
+        singularityCount: this.state.singularityCount,
+        ascensionCount: this.state.ascensionCount,
+      },
     );
   }
 }

@@ -6,10 +6,12 @@ import {
   Compass,
   Eye,
   Flame,
+  FlaskConical,
   Gem,
   Globe,
   Hammer,
   RefreshCw,
+  Rocket,
   RotateCw,
   Settings,
   Sparkles,
@@ -29,6 +31,9 @@ export type HudModalKind =
   | 'relics'
   | 'forge'
   | 'milestones'
+  | 'refinery'
+  | 'fleet'
+  | 'research'
   | 'settings';
 
 interface Props {
@@ -332,6 +337,21 @@ export const HudOverlay: React.FC<Props> = ({
               <span>Starmap</span>
             </button>
 
+            <button className="dock-btn" onClick={() => onOpenModal('refinery')}>
+              <Flame size={16} color="#fb923c" />
+              <span>Refinery</span>
+            </button>
+
+            <button className="dock-btn" onClick={() => onOpenModal('fleet')}>
+              <Rocket size={16} color="#38bdf8" />
+              <span>Fleet</span>
+            </button>
+
+            <button className="dock-btn" onClick={() => onOpenModal('research')}>
+              <FlaskConical size={16} color="#2dd4bf" />
+              <span>Lab</span>
+            </button>
+
             <button className="dock-btn" onClick={() => onOpenModal('relics')}>
               <Gem size={16} color="#c084fc" />
               <span>Relics</span>
@@ -379,7 +399,7 @@ export const HudOverlay: React.FC<Props> = ({
             {showAstral && (
               <button className="dock-btn supernova" onClick={() => onOpenModal('prestige')}>
                 <Flame size={16} color="#fde047" />
-                <span>Supernova</span>
+                <span>Prestige</span>
               </button>
             )}
           </div>
