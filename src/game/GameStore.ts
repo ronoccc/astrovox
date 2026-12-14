@@ -155,7 +155,7 @@ function createDefaultSave(): SaveState {
     settings: {
       bloomStrength: 0.48,
       audioVolume: 0.35,
-      showPerfHud: true,
+      showPerfHud: false,
       enableShadows: true,
       autoCollapse: false,
       autoOverdrive: false,
@@ -292,7 +292,7 @@ export class GameStore {
         settings: {
           bloomStrength: parsed.settings?.bloomStrength ?? 0.48,
           audioVolume: parsed.settings?.audioVolume ?? 0.35,
-          showPerfHud: parsed.settings?.showPerfHud ?? true,
+          showPerfHud: parsed.settings?.showPerfHud ?? false,
           enableShadows: parsed.settings?.enableShadows ?? true,
           autoCollapse: parsed.settings?.autoCollapse ?? false,
           autoOverdrive: parsed.settings?.autoOverdrive ?? false,

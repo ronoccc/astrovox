@@ -5,6 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CelestialBodyDef } from '../game/CelestialBodies';
+import { getUnlockedFeatures } from '../game/FeatureUnlocks';
 import { audioManager } from '../game/AudioManager';
 import { formatNumber, GameStore } from '../game/GameStore';
 import { DroneSystem } from './DroneSystem';
@@ -617,6 +618,7 @@ export class SceneManager {
   }
 
   triggerSuperWeapon(kind: 'solar_lance' | 'antimatter_bomb' | 'swarm_frenzy'): boolean {
+    if (!getUnlockedFeatures(this.store.getState()).overdrive) return false;
     const costs = { solar_lance: 50, antimatter_bomb: 75, swarm_frenzy: 100 };
     if (!this.store.consumeOverdrive(costs[kind])) return false;
 

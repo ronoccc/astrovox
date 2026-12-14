@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createCustomBody, createEndlessBody } from '../game/CustomBodyForge';
+import { getUnlockedFeatures } from '../game/FeatureUnlocks';
 import { GameStore } from '../game/GameStore';
 import { computeEffectiveStats } from '../game/StatsCalculator';
 import { MaterialId } from '../engine/VoxelConstants';
@@ -164,5 +165,29 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.canAscend()).toBe(true);
     expect(store.triggerCosmicAscension()).toBe(true);
     expect(store.getState().ascensionShards).toBeGreaterThan(0);
+  });
+
+  it('progressively unlocks UI features from a clean minimal start', () => {
+    const store = new GameStore();
+    const start = getUnlockedFeatures(store.getState());
+    expect(start.skillTree).toBe(false);
+    expect(start.starmap).toBe(false);
+    expect(start.overdrive).toBe(false);
+    expect(start.refinery).toBe(false);
+    expect(start.fleet).toBe(false);
+    expect(start.research).toBe(false);
+    expect(start.forge).toBe(false);
+
+    // Mining 15+ credits unlocks Skill Tree first
+    store.recordBrokenVoxels(Array(10).fill(MaterialId.IronOre), true);
+    expect(getUnlockedFeatures(store.getState()).skillTree).toBe(true);
+    expect(getUnlockedFeatures(store.getState()).starmap).toBe(false);
+
+    // Cracking first Core unlocks Starmap, Overdrive, and Relics
+    store.handleCoreShattered();
+    const afterCore = getUnlockedFeatures(store.getState());
+    expect(afterCore.starmap).toBe(true);
+    expect(afterCore.overdrive).toBe(true);
+    expect(afterCore.relics).toBe(true);
   });
 });
