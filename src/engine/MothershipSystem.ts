@@ -90,16 +90,16 @@ export class MothershipSystem {
     const diff = Math.atan2(Math.sin(targetAngle - this.orbitAngle), Math.cos(targetAngle - this.orbitAngle));
     this.orbitAngle += diff * Math.min(1, dt * 2.4);
 
-    const orbitR = Math.max(8.5, bodyRadius * 1.72 + 3.5);
-    const elevation = bodyRadius * 0.48 + Math.sin(this.bobPhase) * 0.55;
+    // Orbit tightly above the planet's surface and lock hull to true 1.0x world scale so giant bodies dwarf the Mothership
+    const orbitR = bodyRadius + Math.min(14, 4.8 + bodyRadius * 0.12);
+    const elevation = Math.min(18, 2.2 + bodyRadius * 0.24) + Math.sin(this.bobPhase) * 0.45;
     this.shipRoot.position.set(
       Math.sin(this.orbitAngle) * orbitR,
       elevation,
       Math.cos(this.orbitAngle) * orbitR,
     );
 
-    const shipScale = Math.max(0.8, Math.min(1.8, bodyRadius * 0.036));
-    this.shipRoot.scale.setScalar(shipScale);
+    this.shipRoot.scale.setScalar(1.0);
     this.shipRoot.lookAt(0, 0, 0);
 
     this.collectorRing.rotation.z += dt * 2.5;

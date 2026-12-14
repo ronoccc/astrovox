@@ -201,9 +201,11 @@ export class DroneSystem {
       return;
     }
 
-    const baseOrbit = Math.max(6, (world.currentBody?.radius ?? 5) + 3.6);
-    const scaleFactor = Math.max(0.85, Math.min(2.6, (world.currentBody?.radius ?? 5) * 0.055));
+    const bodyRadius = world.currentBody?.radius ?? 5;
+    const baseOrbit = bodyRadius + 2.8;
     const speedBoost = config.frenzyActive ? 1.8 : 1.0;
+    // Keep thruster tails slightly longer on giant worlds so the 1.0x-scale swarm stays readable as glowing fireflies
+    const trailBoost = 1 + Math.min(1.4, bodyRadius * 0.015);
     let beamVerts = 0;
     let trailVerts = 0;
 
@@ -212,7 +214,7 @@ export class DroneSystem {
       d.prevPos.copy(d.pos);
       d.orbitAngle += d.orbitSpeed * speedBoost * dt;
 
-      const r = baseOrbit + d.orbitRadiusOffset * scaleFactor * 0.7;
+      const r = baseOrbit + d.orbitRadiusOffset * 0.65;
       const cosA = Math.cos(d.orbitAngle);
       const sinA = Math.sin(d.orbitAngle);
       const cosI = Math.cos(d.orbitInclination);
@@ -222,7 +224,7 @@ export class DroneSystem {
 
       // Compute velocity tangent for sleek thruster tail
       this.tangentTmp.set(-sinA, cosA * sinI, cosA * cosI).normalize();
-      const tailLen = (2.6 + d.orbitSpeed * 2.2) * scaleFactor;
+      const tailLen = (2.6 + d.orbitSpeed * 2.2) * trailBoost;
       const tBase = trailVerts * 3;
       this.trailPositions[tBase] = d.pos.x;
       this.trailPositions[tBase + 1] = d.pos.y;
@@ -240,8 +242,8 @@ export class DroneSystem {
       this.trailColors[tBase + 5] = 0.18;
       trailVerts += 2;
 
-      const unitScale =
-        (d.archetype === 'barge' ? 1.45 : d.archetype === 'trench' ? 1.25 : 0.92) * scaleFactor;
+      // True constant 1.0x world-space hull scale relative to 1x1x1 voxels so giant bodies dwarf the fleet
+      const unitScale = d.archetype === 'barge' ? 1.45 : d.archetype === 'trench' ? 1.25 : 0.92;
       this.dummy.position.copy(d.pos);
       this.dummy.lookAt(0, 0, 0);
       this.dummy.scale.setScalar(unitScale);
