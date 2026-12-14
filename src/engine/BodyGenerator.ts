@@ -171,12 +171,32 @@ export function generateCelestialBody(
           const veinNoise = noise3D(dx * 0.26, dy * 0.26, dz * 0.26, seed + 303);
           const relicNoise = noise3D(dx * 0.45, dy * 0.45, dz * 0.45, seed + 909);
 
+          // Scale-normalized spherical macro-geography (continents, bands, tectonic rifts, polar caps)
+          const invR = 1 / Math.max(1, R);
+          const nx = dx * invR;
+          const ny = dy * invR;
+          const nz = dz * invR;
+          const macro = fbm3D(nx * 2.3, ny * 2.3, nz * 2.3, seed + 17, 2);
+          const rift = Math.abs(noise3D(nx * 4.0, ny * 4.0, nz * 4.0, seed + 73) - 0.5);
+
           if (body.tier >= 2 && depthRatio < 0.68 && depthRatio > 0.14 && relicNoise > relicThreshold) {
             mat = MaterialId.AncientRelic;
           } else {
-            mat = pickStratumMaterial(body.id, dx, dy, dz, depthRatio, veinNoise, veinThreshold, seed);
+            mat = pickStratumMaterial(
+              body.id,
+              dx,
+              dy,
+              dz,
+              ny,
+              macro,
+              rift,
+              depthRatio,
+              veinNoise,
+              veinThreshold,
+              seed,
+            );
             if (biome !== 'native') {
-              mat = applyBiomeOverlay(mat, biome, veinNoise, depthRatio);
+              mat = applyBiomeOverlay(mat, biome, macro, rift, veinNoise, depthRatio);
             }
           }
         }
@@ -367,26 +387,31 @@ export function generateCelestialBody(
 function applyBiomeOverlay(
   baseMat: MaterialId,
   biome: BodyBiomeOverlay,
+  macro: number,
+  rift: number,
   veinNoise: number,
   depthRatio: number,
 ): MaterialId {
   switch (biome) {
     case 'obsidian_ember':
-      if (veinNoise > 0.7) return MaterialId.IronOre;
-      if (depthRatio > 0.65 && baseMat === MaterialId.Regolith) return MaterialId.Basalt;
+      if (depthRatio > 0.82 && rift < 0.065) return MaterialId.MagmaRock;
+      if (depthRatio > 0.8 && macro < 0.42) return MaterialId.Basalt;
+      if (veinNoise > 0.72) return MaterialId.IronOre;
       return baseMat;
     case 'amethyst_geode':
-      if (veinNoise > 0.68) return MaterialId.AmethystOre;
+      if (depthRatio > 0.82 && rift < 0.075) return MaterialId.AmethystOre;
+      if (veinNoise > 0.7) return MaterialId.AmethystOre;
       return baseMat;
     case 'emerald_spire':
-      if (veinNoise > 0.69) return MaterialId.CopperOre;
+      if (depthRatio > 0.82 && rift < 0.075) return MaterialId.CopperOre;
+      if (veinNoise > 0.71) return MaterialId.CopperOre;
       return baseMat;
     case 'cryo_glacier':
-      if (depthRatio > 0.78 && veinNoise > 0.45) return MaterialId.CryoIce;
+      if (depthRatio > 0.8 && macro > 0.54) return MaterialId.CryoIce;
       return baseMat;
     case 'gilded_alloy':
-      if (depthRatio > 0.72 && veinNoise > 0.62) return MaterialId.Bedrock;
-      if (veinNoise > 0.76) return MaterialId.GoldOre;
+      if (depthRatio > 0.82 && rift < 0.06) return MaterialId.GoldOre;
+      if (depthRatio > 0.76 && macro > 0.58) return MaterialId.Bedrock;
       return baseMat;
     default:
       return baseMat;
@@ -398,6 +423,9 @@ function pickStratumMaterial(
   dx: number,
   dy: number,
   dz: number,
+  ny: number,
+  macro: number,
+  rift: number,
   depthRatio: number,
   veinNoise: number,
   veinThreshold: number,
@@ -420,66 +448,112 @@ function pickStratumMaterial(
         ]
       : bodyId;
 
+  const lat = Math.abs(ny);
+
   switch (normalizedId) {
     case 'pebble-7': {
       const crystalNoise = noise3D(dx * 0.34, dy * 0.34, dz * 0.34, seed + 511);
-      if (crystalNoise > 0.76) return MaterialId.AmethystOre;
+      if (crystalNoise > 0.75) return MaterialId.AmethystOre;
       if (veinNoise > veinThreshold + 0.01) return MaterialId.CopperOre;
       if (veinNoise > veinThreshold - 0.08) return MaterialId.IronOre;
-      return MaterialId.Regolith;
+      return macro < 0.44 ? MaterialId.Basalt : MaterialId.Regolith;
     }
 
     case 'vesta-iv':
+      if (depthRatio > 0.84 && rift < 0.065) return MaterialId.IronOre;
       if (veinNoise > veinThreshold) return MaterialId.IronOre;
+      if (depthRatio > 0.82) return macro < 0.46 ? MaterialId.Basalt : MaterialId.Regolith;
       if (depthRatio < 0.65 && veinNoise > veinThreshold - 0.14) return MaterialId.Bedrock;
       return MaterialId.Regolith;
 
     case 'io-ignis':
+      // Dark volcanic basalt plates torn open by glowing magma rifts & sulfur-gold calderas
+      if (depthRatio > 0.76) {
+        if (rift < 0.085) return MaterialId.MagmaRock;
+        if (macro > 0.64) return MaterialId.GoldOre;
+        return macro < 0.38 ? MaterialId.Bedrock : MaterialId.Basalt;
+      }
       if (veinNoise > veinThreshold) return MaterialId.GoldOre;
-      if (depthRatio < 0.62 || veinNoise > veinThreshold - 0.14) return MaterialId.MagmaRock;
-      return MaterialId.Basalt;
+      return depthRatio < 0.58 ? MaterialId.MagmaRock : MaterialId.Basalt;
 
     case 'aurelia':
+      // Gilded silicate dunes, dark bedrock canyons, and exposed gold/diamond rifts
+      if (depthRatio > 0.82) {
+        if (rift < 0.06) return MaterialId.GoldOre;
+        if (macro < 0.42) return MaterialId.Bedrock;
+        if (macro > 0.68) return MaterialId.DiamondOre;
+        return MaterialId.Silicate;
+      }
       if (veinNoise > veinThreshold + 0.01) return MaterialId.DiamondOre;
       if (veinNoise > veinThreshold - 0.09) return MaterialId.GoldOre;
-      return depthRatio > 0.72 ? MaterialId.Silicate : MaterialId.Bedrock;
+      return depthRatio > 0.6 ? MaterialId.Silicate : MaterialId.Bedrock;
 
-    case 'rigel-blue':
+    case 'rigel-blue': {
+      // Banded sapphire ice giant with equatorial diamond storm bands and solarite polar auroras
+      const band = Math.sin(ny * 9.5 + macro * 3.2);
+      if (depthRatio > 0.78) {
+        if (lat > 0.82) return MaterialId.Solarite;
+        if (rift < 0.055) return MaterialId.DiamondOre;
+        if (band > 0.45) return MaterialId.CryoIce;
+        if (band < -0.45) return MaterialId.Permafrost;
+        return MaterialId.ExoticQuartz;
+      }
       if (veinNoise > veinThreshold - 0.02) return MaterialId.DiamondOre;
       if (depthRatio < 0.5 && veinNoise > veinThreshold - 0.1) return MaterialId.Solarite;
       return depthRatio > 0.55 ? MaterialId.CryoIce : MaterialId.ExoticQuartz;
+    }
 
     case 'forge-prime': {
       const seam = ((Math.floor(dx / 6) + Math.floor(dy / 6) + Math.floor(dz / 6)) & 1) === 0;
+      const conduit = Math.abs(dx % 12) <= 1 || Math.abs(dy % 12) <= 1 || Math.abs(dz % 12) <= 1;
+      if (depthRatio > 0.84 && conduit) return MaterialId.Solarite;
       if (veinNoise > veinThreshold - 0.02) return MaterialId.Solarite;
       if (depthRatio < 0.45 && veinNoise > veinThreshold - 0.12) return MaterialId.TitaniumOre;
       return seam ? MaterialId.DysonHull : MaterialId.Bedrock;
     }
 
     case 'nyx-void':
+      if (depthRatio > 0.82) {
+        if (rift < 0.075) return MaterialId.ExoticQuartz;
+        return macro > 0.52 ? MaterialId.DarkMatter : MaterialId.Basalt;
+      }
       if (veinNoise > veinThreshold - 0.03) return MaterialId.DarkMatter;
       if (depthRatio < 0.55 && veinNoise > veinThreshold - 0.12) return MaterialId.ExoticQuartz;
       return MaterialId.Basalt;
 
     case 'ceres-minor':
+      if (depthRatio > 0.82) {
+        if (rift < 0.06) return MaterialId.CopperOre;
+        if (lat > 0.78) return MaterialId.CryoIce;
+        return macro < 0.48 ? MaterialId.Basalt : MaterialId.Regolith;
+      }
       if (veinNoise > veinThreshold - 0.02) return MaterialId.CopperOre;
       if (depthRatio < 0.48 && veinNoise > veinThreshold - 0.11) return MaterialId.IronOre;
-      return depthRatio > 0.78 ? MaterialId.Regolith : MaterialId.Silicate;
+      return depthRatio > 0.72 ? MaterialId.Regolith : MaterialId.Silicate;
 
     case 'halley-x':
+      if (depthRatio > 0.8) {
+        if (rift < 0.075) return MaterialId.DiamondOre;
+        return macro > 0.48 ? MaterialId.CryoIce : MaterialId.Permafrost;
+      }
       if (veinNoise > veinThreshold - 0.04) return MaterialId.DiamondOre;
       if (depthRatio < 0.5 && veinNoise > veinThreshold - 0.12) return MaterialId.ExoticQuartz;
       return depthRatio > 0.55 ? MaterialId.CryoIce : MaterialId.Permafrost;
 
     case 'selene':
+      // Pale lunar highlands contrasting with huge dark basalt maria (seas) & titanium crater streaks
+      if (depthRatio > 0.8) {
+        if (rift < 0.05) return MaterialId.TitaniumOre;
+        return macro < 0.45 ? MaterialId.Basalt : MaterialId.LunarDust;
+      }
       if (depthRatio < 0.65 && veinNoise > veinThreshold - 0.02) return MaterialId.TitaniumOre;
-      if (depthRatio > 0.72) return MaterialId.LunarDust;
       return MaterialId.Basalt;
 
     case 'terravox': {
       if (depthRatio > 0.86) {
-        const cont = fbm3D(dx * 0.08, dy * 0.08, dz * 0.08, seed, 3);
-        return cont > 0.52 ? MaterialId.VerdantCrust : MaterialId.OceanWater;
+        if (lat > 0.78 + (macro - 0.5) * 0.12) return MaterialId.CryoIce;
+        if (macro > 0.64) return MaterialId.Basalt;
+        return macro > 0.47 ? MaterialId.VerdantCrust : MaterialId.OceanWater;
       }
       if (depthRatio > 0.42) {
         if (veinNoise > veinThreshold) return MaterialId.GoldOre;
@@ -490,29 +564,53 @@ function pickStratumMaterial(
     }
 
     case 'vela-09':
+      if (depthRatio > 0.8) {
+        if (lat > 0.84) return MaterialId.Solarite;
+        if (rift < 0.08) return MaterialId.ExoticQuartz;
+        return macro < 0.52 ? MaterialId.DarkMatter : MaterialId.Permafrost;
+      }
       if (veinNoise > veinThreshold - 0.04) return MaterialId.DarkMatter;
       if (depthRatio > 0.6) return MaterialId.ExoticQuartz;
       return depthRatio > 0.3 ? MaterialId.Permafrost : MaterialId.Solarite;
 
-    case 'cryon-ix':
+    case 'cryon-ix': {
+      // Sweeping Jupiter/Neptune-style latitude storm bands + swirling diamond storm eyes
+      const band = Math.sin(ny * 12.0 + macro * 3.8);
+      if (depthRatio > 0.78) {
+        if (macro > 0.72) return MaterialId.DiamondOre;
+        if (band > 0.35) return MaterialId.CryoIce;
+        if (band < -0.35) return MaterialId.Permafrost;
+        return MaterialId.ExoticQuartz;
+      }
       if (depthRatio > 0.65) {
         if (veinNoise > veinThreshold + 0.02) return MaterialId.DiamondOre;
         return MaterialId.CryoIce;
       }
       if (veinNoise > veinThreshold - 0.03) return MaterialId.ExoticQuartz;
       return MaterialId.Permafrost;
+    }
 
-    case 'sol-ignis':
+    case 'sol-ignis': {
+      // Convective stellar photosphere: dark magnetic sunspots, sweeping golden coronal arcs, and molten magma belts
+      const band = Math.sin(ny * 7.5 + macro * 4.2);
+      if (depthRatio > 0.78) {
+        if (macro < 0.34) return MaterialId.Basalt; // Dark magnetic sunspots!
+        if (rift < 0.075 || macro > 0.68) return MaterialId.Solarite; // Blazing golden solar flares/arcs!
+        return band > 0.15 ? MaterialId.SolarPlasma : MaterialId.MagmaRock;
+      }
       if (depthRatio < 0.55 && veinNoise > veinThreshold - 0.04) return MaterialId.Solarite;
       if (depthRatio > 0.55) return MaterialId.SolarPlasma;
       return MaterialId.MagmaRock;
+    }
 
     case 'aethelgard':
     case 'chronos-omega':
     default: {
       if (depthRatio > 0.85) {
-        const panel = ((Math.floor(dx / 5) + Math.floor(dy / 5) + Math.floor(dz / 5)) & 1) === 0;
-        return panel ? MaterialId.DysonHull : MaterialId.Solarite;
+        const panel = ((Math.floor(dx / 8) + Math.floor(dy / 8) + Math.floor(dz / 8)) & 1) === 0;
+        if (rift < 0.065) return MaterialId.ExoticQuartz;
+        if (lat > 0.82) return MaterialId.Solarite;
+        return panel ? MaterialId.DysonHull : MaterialId.DarkMatter;
       }
       if (veinNoise > veinThreshold - 0.05) return MaterialId.DarkMatter;
       if (depthRatio > 0.42) return MaterialId.SolarPlasma;

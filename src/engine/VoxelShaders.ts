@@ -245,13 +245,27 @@ export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         {
-          vec3 warp = vec3(fbm3(vVoxelPos * 1.8), fbm3(vVoxelPos * 1.8 + 7.3), fbm3(vVoxelPos * 1.8 + 13.7));
-          vec3 vor = voronoi3(vVoxelPos * 1.25 + (warp - 0.5) * 0.35);
-          // Crisp blazing molten cracks along 3D Voronoi cell walls
-          float crack = 1.0 - smoothstep(0.03, 0.18, vor.y);
-          float hotCenter = 1.0 - smoothstep(0.0, 0.075, vor.y);
+          float viewDist = length(vWorldViewPos);
+          // Smoothly blend from fine per-voxel cracks up close to broad continental lava rivers from orbit (eliminates TV-static aliasing!)
+          float farBlend = smoothstep(38.0, 145.0, viewDist);
+
+          vec3 warp = vec3(fbm3(vVoxelPos * 1.4), fbm3(vVoxelPos * 1.4 + 7.3), fbm3(vVoxelPos * 1.4 + 13.7));
+          vec3 vorFine = voronoi3(vVoxelPos * 0.95 + (warp - 0.5) * 0.35);
+          float crackFine = 1.0 - smoothstep(0.03, 0.17, vorFine.y);
+          float hotFine = 1.0 - smoothstep(0.0, 0.07, vorFine.y);
+
+          vec3 warpMacro = vec3(fbm3(vVoxelPos * 0.16), fbm3(vVoxelPos * 0.16 + 5.1), fbm3(vVoxelPos * 0.16 + 9.4));
+          vec3 vorMacro = voronoi3(vVoxelPos * 0.14 + (warpMacro - 0.5) * 0.45);
+          float crackMacro = 1.0 - smoothstep(0.04, 0.22, vorMacro.y);
+          float hotMacro = 1.0 - smoothstep(0.0, 0.09, vorMacro.y);
+
+          float crack = mix(crackFine, crackMacro, farBlend);
+          float hotCenter = mix(hotFine, hotMacro, farBlend);
+          // Subtle ambient magma glow on broad convective patches when viewed from far orbit
+          float plateGlow = fbm3(vVoxelPos * 0.09) * 0.28 * farBlend;
+
           vec3 lavaHue = mix(vColor.rgb, vec3(1.0, 0.94, 0.65), hotCenter * 0.72);
-          totalEmissiveRadiance *= lavaHue * (crack * 1.35 + hotCenter * 0.65);
+          totalEmissiveRadiance *= lavaHue * (crack * 1.28 + hotCenter * 0.62 + plateGlow);
         }`,
       );
   };
