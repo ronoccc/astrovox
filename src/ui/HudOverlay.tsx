@@ -97,7 +97,7 @@ export const HudOverlay: React.FC<Props> = ({
               <span className="brand-title">ASTROVOX</span>
               <span className="tier-badge">
                 {body.id.startsWith('endless-')
-                  ? `ENDLESS Ω-${body.tier - 10}`
+                  ? `ENDLESS Ω-${body.tier - 16}`
                   : body.id.startsWith('custom-')
                     ? 'CUSTOM FORGE'
                     : `TIER ${body.tier} / ${CELESTIAL_BODIES.length}`}

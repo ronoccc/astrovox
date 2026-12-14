@@ -50,9 +50,17 @@ export function generateCelestialBody(
         const dist = Math.sqrt(distSq);
 
         let effectiveR = R;
-        // Only evaluate surface-relief FBM near the outer shell (massive speedup on 129-195 vox giants!)
-        if (dist > innerNoRelief) {
-          if (body.id === 'pebble-7') {
+        // Special non-spherical geometric silhouettes for Apex megastructures!
+        if (body.id === 'forge-prime') {
+          // Brushed-steel Dyson Megacube (Chebyshev L-infinity norm blended with slight chamfer!)
+          const cheb = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz));
+          if (cheb > R * 0.84) continue;
+        } else if (body.id === 'nyx-void') {
+          // Sculpted geometric Void Octahedron Monolith (L1 norm!)
+          const manhattan = Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
+          if (manhattan > R * 1.18) continue;
+        } else if (dist > innerNoRelief) {
+          if (body.id === 'pebble-7' || body.id === 'vesta-iv') {
             const n = fbm3D(dx * 0.24, dy * 0.24, dz * 0.24, seed, 2);
             effectiveR = R * (0.82 + n * 0.34);
           } else if (body.id === 'ceres-minor') {
@@ -61,13 +69,13 @@ export function generateCelestialBody(
           } else if (body.id === 'halley-x') {
             const n = fbm3D(dx * 0.14, dy * 0.14, dz * 0.14, seed, 3);
             effectiveR = R * (0.84 + n * 0.3);
-          } else if (body.id === 'selene') {
+          } else if (body.id === 'selene' || body.id === 'io-ignis') {
             const crater = noise3D(dx * 0.14, dy * 0.14, dz * 0.14, seed + 55);
             effectiveR = R + (crater < 0.24 ? -1.4 : crater > 0.78 ? 0.5 : 0);
-          } else if (body.id === 'terravox') {
+          } else if (body.id === 'terravox' || body.id === 'aurelia') {
             const cont = fbm3D(dx * 0.08, dy * 0.08, dz * 0.08, seed, 3);
             effectiveR = R + (cont > 0.54 ? (cont - 0.54) * 3.5 : 0);
-          } else if (body.id === 'sol-ignis') {
+          } else if (body.id === 'sol-ignis' || body.id === 'rigel-blue') {
             const flare = noise3D(dx * 0.09, dy * 0.09, dz * 0.09, seed + 17);
             effectiveR = R + (flare - 0.5) * 2.2;
           } else if (body.id === 'aethelgard' || body.id === 'chronos-omega') {
@@ -240,6 +248,38 @@ function pickStratumMaterial(
       if (veinNoise > veinThreshold - 0.08) return MaterialId.IronOre;
       return MaterialId.Regolith;
     }
+
+    case 'vesta-iv':
+      if (veinNoise > veinThreshold) return MaterialId.IronOre;
+      if (depthRatio < 0.65 && veinNoise > veinThreshold - 0.14) return MaterialId.Bedrock;
+      return MaterialId.Regolith;
+
+    case 'io-ignis':
+      if (veinNoise > veinThreshold) return MaterialId.GoldOre;
+      if (depthRatio < 0.62 || veinNoise > veinThreshold - 0.14) return MaterialId.MagmaRock;
+      return MaterialId.Basalt;
+
+    case 'aurelia':
+      if (veinNoise > veinThreshold + 0.01) return MaterialId.DiamondOre;
+      if (veinNoise > veinThreshold - 0.09) return MaterialId.GoldOre;
+      return depthRatio > 0.72 ? MaterialId.Silicate : MaterialId.Bedrock;
+
+    case 'rigel-blue':
+      if (veinNoise > veinThreshold - 0.02) return MaterialId.DiamondOre;
+      if (depthRatio < 0.5 && veinNoise > veinThreshold - 0.1) return MaterialId.Solarite;
+      return depthRatio > 0.55 ? MaterialId.CryoIce : MaterialId.ExoticQuartz;
+
+    case 'forge-prime': {
+      const seam = ((Math.floor(dx / 6) + Math.floor(dy / 6) + Math.floor(dz / 6)) & 1) === 0;
+      if (veinNoise > veinThreshold - 0.02) return MaterialId.Solarite;
+      if (depthRatio < 0.45 && veinNoise > veinThreshold - 0.12) return MaterialId.TitaniumOre;
+      return seam ? MaterialId.DysonHull : MaterialId.Bedrock;
+    }
+
+    case 'nyx-void':
+      if (veinNoise > veinThreshold - 0.03) return MaterialId.DarkMatter;
+      if (depthRatio < 0.55 && veinNoise > veinThreshold - 0.12) return MaterialId.ExoticQuartz;
+      return MaterialId.Basalt;
 
     case 'ceres-minor':
       if (veinNoise > veinThreshold - 0.02) return MaterialId.CopperOre;

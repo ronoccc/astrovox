@@ -64,19 +64,19 @@ describe('VoxelWorld & 1x1x1 Base Unit Scale Engine', () => {
     world.clear();
   });
 
-  it('scales up smoothly to Cryon-IX Ringed Ice Giant (95-vox diameter + voxel ring) using 1x1x1 units', () => {
+  it('scales up smoothly to Cryon-IX Ringed Ice Giant (91-vox diameter + voxel ring) using 1x1x1 units', () => {
     const world = new VoxelWorld();
     const cryon = getBodyById('cryon-ix');
     const t0 = performance.now();
     world.loadBody(cryon);
     const elapsed = performance.now() - t0;
 
-    expect(world.totalInitialVoxels).toBeGreaterThan(350_000);
+    expect(world.totalInitialVoxels).toBeGreaterThan(300_000);
     expect(world.getChunkCount()).toBeGreaterThan(32);
     expect(elapsed).toBeLessThan(4500);
 
     let foundRing = false;
-    for (let x = 56; x <= 68; x++) {
+    for (let x = 54; x <= 66; x++) {
       for (let y = -2; y <= 2; y++) {
         if (world.getVoxel(x, y, 0) !== MaterialId.Air) {
           foundRing = true;

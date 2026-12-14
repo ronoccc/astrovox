@@ -74,7 +74,8 @@ export function createCustomBody(cfg: CustomForgeConfig): CelestialBodyDef {
 
   return {
     id: `custom-${meta.idHint}-${cfg.seed}`,
-    tier: Math.max(1, Math.min(10, Math.round(diameter / 12))),
+    tier: Math.max(1, Math.min(16, Math.round(diameter / 12))),
+    galaxyIndex: 3,
     name: cfg.name.trim() || `Forge-${cfg.seed % 1000}`,
     classification: `Custom ${meta.label}`,
     subtitle: `Forged custom celestial body (${diameter}³ vox scale, seed #${cfg.seed}).`,
@@ -124,12 +125,13 @@ export function createEndlessBody(sectorLevel: number): CelestialBodyDef {
   return {
     ...body,
     id: `endless-${lvl}`,
-    tier: 10 + lvl,
+    tier: 16 + lvl,
+    galaxyIndex: 3,
     classification: `Endless Deep-Space Sector #${lvl}`,
     subtitle: `Uncharted anomaly in Endless Sector #${lvl}. Scaling rewards & rare Relic drops.`,
-    hardnessMultiplier: Number((28 * Math.pow(1.42, lvl - 1)).toFixed(1)),
-    valueMultiplier: Number((1800 * Math.pow(1.65, lvl - 1)).toFixed(0)),
-    coreShardReward: Math.round(1600 * Math.pow(1.35, lvl - 1)),
-    starlightReward: Math.round(1100 * Math.pow(1.38, lvl - 1)),
+    hardnessMultiplier: Number((120000 * Math.pow(1.55, lvl - 1)).toFixed(0)),
+    valueMultiplier: Number((85000 * Math.pow(1.65, lvl - 1)).toFixed(0)),
+    coreShardReward: Math.round(6500 * Math.pow(1.38, lvl - 1)),
+    starlightReward: Math.round(4200 * Math.pow(1.4, lvl - 1)),
   };
 }

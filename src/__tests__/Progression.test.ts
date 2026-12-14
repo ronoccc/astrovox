@@ -47,7 +47,7 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.isSkillUnlocked('qnt_overclock')).toBe(true);
 
     store.handleCoreShattered();
-    expect(store.getState().unlockedBodyIds).toContain('ceres-minor');
+    expect(store.getState().unlockedBodyIds).toContain('vesta-iv');
     expect(store.getState().coreShards).toBeGreaterThan(0);
   });
 
@@ -55,16 +55,11 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     const store = new GameStore();
     expect(store.canPrestige()).toBe(false);
 
-    // Progress through Pebble-7 -> Ceres Minor -> Halley-X -> Selene -> Terravox
-    store.handleCoreShattered();
-    store.selectBody('ceres-minor');
-    store.handleCoreShattered();
-    store.selectBody('halley-x');
-    store.handleCoreShattered();
-    store.selectBody('selene');
-    store.handleCoreShattered();
-    store.selectBody('terravox');
-    store.handleCoreShattered();
+    // Progress through Galaxy I & II up to Terravox (Tier 7)
+    for (const id of ['pebble-7', 'vesta-iv', 'ceres-minor', 'halley-x', 'selene', 'io-ignis', 'terravox']) {
+      store.selectBody(id);
+      store.handleCoreShattered();
+    }
 
     expect(store.canPrestige()).toBe(true);
     const pending = store.getPendingAstralEssence();
@@ -82,7 +77,7 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
 
     // Cracking Tier 2+ core grants a Relic drop
     store.handleCoreShattered();
-    store.selectBody('ceres-minor');
+    store.selectBody('vesta-iv');
     store.handleCoreShattered();
     expect(store.getState().ownedRelicIds.length).toBeGreaterThan(0);
     const relicId = store.getState().ownedRelicIds[0];
@@ -107,7 +102,7 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.getCurrentBody().diameter).toBe(25);
 
     const endless = createEndlessBody(3);
-    expect(endless.tier).toBe(13);
+    expect(endless.tier).toBe(19);
     store.launchEndlessSector(3);
     expect(store.getCurrentBody().id).toBe('endless-3');
 
@@ -147,15 +142,10 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(variantBody.diameter).toBeGreaterThanOrEqual(7);
 
     // Layer 2 Singularity (3 Supernovas) & Layer 3 Ascension (3 Singularities)
-    store.handleCoreShattered();
-    store.selectBody('ceres-minor');
-    store.handleCoreShattered();
-    store.selectBody('halley-x');
-    store.handleCoreShattered();
-    store.selectBody('selene');
-    store.handleCoreShattered();
-    store.selectBody('terravox');
-    store.handleCoreShattered();
+    for (const id of ['pebble-7', 'vesta-iv', 'ceres-minor', 'halley-x', 'selene', 'io-ignis', 'terravox']) {
+      store.selectBody(id);
+      store.handleCoreShattered();
+    }
     expect(store.triggerSupernova()).toBe(true);
     expect(store.triggerSupernova()).toBe(true);
     expect(store.triggerSupernova()).toBe(true);
@@ -194,8 +184,8 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(afterCore1.starmap).toBe(true);
     expect(afterCore1.overdrive).toBe(false);
 
-    // Cracking Ceres Minor unlocks Overdrive & Relics
-    store.selectBody('ceres-minor');
+    // Cracking Vesta-IV (Tier 2) unlocks Overdrive & Relics
+    store.selectBody('vesta-iv');
     store.handleCoreShattered();
     const afterCore2 = getUnlockedFeatures(store.getState());
     expect(afterCore2.overdrive).toBe(true);

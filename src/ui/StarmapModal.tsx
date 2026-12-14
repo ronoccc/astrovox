@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { CheckCircle2, Crown, Globe, Lock, RefreshCw, X } from 'lucide-react';
 import { CELESTIAL_BODIES } from '../game/CelestialBodies';
+import { GALAXIES } from '../game/GalaxyProgression';
 import { formatNumber, GameStore } from '../game/GameStore';
 
 interface Props {
@@ -10,7 +11,13 @@ interface Props {
 
 export const StarmapModal: React.FC<Props> = ({ store, onClose }) => {
   const state = store.getState();
+  const current = store.getCurrentBody();
+  const [selectedGalaxy, setSelectedGalaxy] = useState<number>(current.galaxyIndex ?? 0);
   const maxDiameter = CELESTIAL_BODIES[CELESTIAL_BODIES.length - 1].diameter;
+  const visibleBodies =
+    selectedGalaxy === -1
+      ? CELESTIAL_BODIES
+      : CELESTIAL_BODIES.filter((b) => b.galaxyIndex === selectedGalaxy);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -26,13 +33,40 @@ export const StarmapModal: React.FC<Props> = ({ store, onClose }) => {
         </div>
 
         <div className="modal-body">
-          <p style={{ margin: '0 0 16px', fontSize: 13, color: '#94a3b8' }}>
-            Every celestial body is constructed from the exact same <strong style={{ color: '#34d399' }}>1×1×1 base voxel unit</strong>.
-            Crack a body&apos;s glowing Core to unlock the next scale tier, or 100% strip-mine it for a permanent Mastery multiplier.
+          <p style={{ margin: '0 0 12px', fontSize: 13, color: '#94a3b8' }}>
+            All 16 celestial archetypes across 4 Galaxies use the exact same{' '}
+            <strong style={{ color: '#34d399' }}>1×1×1 base voxel unit</strong> (`9` to `195` voxels diameter).
           </p>
 
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+            {GALAXIES.map((g) => (
+              <button
+                key={g.id}
+                className={`branch-pill ${selectedGalaxy === g.index ? 'active-pill' : ''}`}
+                onClick={() => setSelectedGalaxy(g.index)}
+              >
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    background: g.accent,
+                    boxShadow: `0 0 8px ${g.accent}`,
+                  }}
+                />
+                {g.name}
+              </button>
+            ))}
+            <button
+              className={`branch-pill ${selectedGalaxy === -1 ? 'active-pill' : ''}`}
+              onClick={() => setSelectedGalaxy(-1)}
+            >
+              All 16 Tiers
+            </button>
+          </div>
+
           <div className="starmap-grid">
-            {CELESTIAL_BODIES.map((body) => {
+            {visibleBodies.map((body) => {
               const unlocked = state.unlockedBodyIds.includes(body.id);
               const cracked = state.crackedBodyIds.includes(body.id);
               const mastered = state.masteredBodyIds.includes(body.id);
