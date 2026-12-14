@@ -6,6 +6,7 @@ import { BloxiconModal } from './BloxiconModal';
 import { ConstellationTree } from './ConstellationTree';
 import { ForgeModal } from './ForgeModal';
 import { HudModalKind, HudOverlay } from './HudOverlay';
+import { MilestonesModal } from './MilestonesModal';
 import { PrestigeModal } from './PrestigeModal';
 import { RelicsModal } from './RelicsModal';
 import { SettingsModal } from './SettingsModal';
@@ -130,6 +131,9 @@ export const App: React.FC = () => {
       )}
       {activeModal === 'bloxicon' && (
         <BloxiconModal store={store} onClose={() => setActiveModal(null)} />
+      )}
+      {activeModal === 'milestones' && (
+        <MilestonesModal store={store} onClose={() => setActiveModal(null)} />
       )}
       {activeModal === 'prestige' && (
         <PrestigeModal store={store} onClose={() => setActiveModal(null)} />

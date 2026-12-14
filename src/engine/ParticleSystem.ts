@@ -3,6 +3,7 @@ import * as THREE from 'three';
 interface DebrisParticle {
   active: boolean;
   implode: boolean;
+  magnetic: boolean;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   rot: THREE.Euler;
@@ -54,6 +55,7 @@ export class ParticleSystem {
       this.particles.push({
         active: false,
         implode: false,
+        magnetic: false,
         pos: new THREE.Vector3(),
         vel: new THREE.Vector3(),
         rot: new THREE.Euler(),
@@ -85,6 +87,7 @@ export class ParticleSystem {
       const p = this.particles[idx];
       p.active = true;
       p.implode = false;
+      p.magnetic = false;
       p.pos.set(x + 0.5, y + 0.5, z + 0.5);
 
       const spd = (3.5 + Math.random() * 6.5) * speedScale;
@@ -119,6 +122,7 @@ export class ParticleSystem {
       const p = this.particles[idx];
       p.active = true;
       p.implode = false;
+      p.magnetic = false;
       p.pos.copy(pos);
 
       const spd = 7 + Math.random() * 11;
@@ -149,6 +153,7 @@ export class ParticleSystem {
       const p = this.particles[idx];
       p.active = true;
       p.implode = true;
+      p.magnetic = false;
 
       // Spawn in a wide spherical shell around the body
       const r = radius * (0.7 + Math.random() * 1.15);
@@ -164,6 +169,35 @@ export class ParticleSystem {
       p.baseScale = Math.max(0.4, Math.min(1.6, radius * 0.055)) * (0.65 + Math.random() * 0.7);
 
       this.colorTmp.setHex(palette[i % palette.length]).multiplyScalar(1.75);
+      this.instanced.setColorAt(idx, this.colorTmp);
+    }
+    if (this.instanced.instanceColor) {
+      this.instanced.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /** Spawns glowing ore nuggets that arc magnetically into the orbiting Mothership collector */
+  spawnMagneticLoot(x: number, y: number, z: number, colorHex: number, count = 2): void {
+    this.colorTmp.setHex(colorHex).multiplyScalar(1.35);
+    const len = Math.sqrt(x * x + y * y + z * z) || 1;
+    for (let i = 0; i < count; i++) {
+      const idx = this.cursor;
+      this.cursor = (this.cursor + 1) % MAX_PARTICLES;
+      const p = this.particles[idx];
+      p.active = true;
+      p.implode = false;
+      p.magnetic = true;
+      p.pos.set(x + 0.5, y + 0.5, z + 0.5);
+      p.vel.set(
+        (x / len + (Math.random() - 0.5) * 1.2) * 8,
+        (y / len + (Math.random() - 0.5) * 1.2) * 8,
+        (z / len + (Math.random() - 0.5) * 1.2) * 8,
+      );
+      p.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      p.rotVel.set(6, 6, 6);
+      p.age = 0;
+      p.life = 1.15;
+      p.baseScale = 0.52;
       this.instanced.setColorAt(idx, this.colorTmp);
     }
     if (this.instanced.instanceColor) {
@@ -208,7 +242,7 @@ export class ParticleSystem {
     this.transientBeams.push({ line, age: 0, life });
   }
 
-  update(dt: number): void {
+  update(dt: number, collectorPos?: THREE.Vector3): void {
     let anyActive = false;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = this.particles[i];
@@ -223,7 +257,20 @@ export class ParticleSystem {
         continue;
       }
 
-      if (p.implode) {
+      if (p.magnetic && collectorPos) {
+        // Curve magnetically into the Mothership's collector ring
+        const toCollector = new THREE.Vector3().subVectors(collectorPos, p.pos);
+        const dist = toCollector.length();
+        if (dist < 0.9) {
+          p.age = p.life;
+          continue;
+        }
+        toCollector.normalize();
+        const accel = (26 + p.age * 52) * dt;
+        p.vel.addScaledVector(toCollector, accel);
+        p.vel.multiplyScalar(Math.pow(0.18, dt));
+        p.pos.addScaledVector(p.vel, dt);
+      } else if (p.implode) {
         // Accelerating orbital swirl + inward gravitational pull toward (0,0,0)
         const dist = p.pos.length();
         if (dist > 0.15) {

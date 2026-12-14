@@ -7,6 +7,7 @@ import { CelestialBodyDef } from '../game/CelestialBodies';
 import { audioManager } from '../game/AudioManager';
 import { formatNumber, GameStore } from '../game/GameStore';
 import { DroneSystem } from './DroneSystem';
+import { MothershipSystem } from './MothershipSystem';
 import { ParticleSystem } from './ParticleSystem';
 import { MATERIALS, MaterialId } from './VoxelConstants';
 import { VoxelHit } from './VoxelRaycaster';
@@ -37,6 +38,7 @@ export class SceneManager {
   readonly world = new VoxelWorld();
   private readonly particles = new ParticleSystem();
   private readonly drones = new DroneSystem();
+  private readonly mothership = new MothershipSystem();
 
   private readonly keyLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
@@ -63,6 +65,13 @@ export class SceneManager {
   private readonly beamGlow: THREE.Mesh;
   private readonly impactGlow: THREE.Mesh;
   private readonly reticleMesh: THREE.LineSegments;
+  private readonly damageScorchMesh: THREE.Mesh;
+
+  // Dynamic Cosmic Events (Solar Flare & Golden Meteor Shower)
+  private nextEventCooldown = 48;
+  private activeEventTimer = 0;
+  private autoCollapseTimer = 0;
+  private readonly bonusMeteors: { mesh: THREE.Mesh; vel: THREE.Vector3; life: number }[] = [];
 
   // Camera spherical orbit state
   private theta = 0.65;
@@ -123,13 +132,18 @@ export class SceneManager {
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
     container.appendChild(this.renderer.domElement);
 
-    // Post-processing pipeline with selective HDR UnrealBloomPass for glowing crystal voxels & beams
+    // Procedural Space Rim-Light Environment Map so PBR rock ridges & clearcoat crystals catch specular glints
+    this.scene.environment = this.createSpaceEnvMap();
+
+    // Post-processing pipeline with subtle, high-threshold HDR UnrealBloomPass
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.56, 0.48, 0.88);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.32, 1.05);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -139,6 +153,10 @@ export class SceneManager {
 
     this.keyLight = new THREE.DirectionalLight(0xfff5e4, 1.55);
     this.keyLight.position.set(80, 120, 90);
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.set(2048, 2048);
+    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.normalBias = 0.04;
     this.scene.add(this.keyLight);
 
     this.fillLight = new THREE.DirectionalLight(0x5288ff, 0.55);
@@ -192,10 +210,11 @@ export class SceneManager {
     this.starfield = this.createStarfield();
     this.scene.add(this.starfield);
 
-    // World, Particles, Drones
+    // World, Particles, Drones, Mothership
     this.scene.add(this.world.group);
     this.scene.add(this.particles.group);
     this.scene.add(this.drones.group);
+    this.scene.add(this.mothership.group);
 
     // Mining beam meshes (unit cylinder along +Y, oriented dynamically)
     const coreGeo = new THREE.CylinderGeometry(0.08, 0.08, 1, 8, 1, true);
@@ -242,6 +261,21 @@ export class SceneManager {
     this.reticleMesh.visible = false;
     this.scene.add(this.reticleMesh);
 
+    // Glowing heat-scorch cube overlay for partially damaged voxels
+    this.damageScorchMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.04, 1.04, 1.04),
+      new THREE.MeshBasicMaterial({
+        color: 0xff6b2b,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.damageScorchMesh.visible = false;
+    this.scene.add(this.damageScorchMesh);
+
     // Load initial celestial body
     this.loadCelestialBody(this.store.getCurrentBody());
     this.syncDroneFleet();
@@ -252,17 +286,57 @@ export class SceneManager {
     this.unsubStore = this.store.subscribe(() => {
       this.syncDroneFleet();
       const s = this.store.getState().settings;
-      this.bloomPass.strength = s.bloomStrength;
+      this.bloomPass.strength = s.bloomStrength * 0.45;
+      this.keyLight.castShadow = s.enableShadows;
+      this.renderer.shadowMap.enabled = s.enableShadows;
       audioManager.setVolume(s.audioVolume);
     });
     // Apply initial persisted settings
     const initSettings = this.store.getState().settings;
-    this.bloomPass.strength = initSettings.bloomStrength;
+    this.bloomPass.strength = initSettings.bloomStrength * 0.45;
+    this.keyLight.castShadow = initSettings.enableShadows;
+    this.renderer.shadowMap.enabled = initSettings.enableShadows;
     audioManager.setVolume(initSettings.audioVolume);
 
     this.bindEvents();
     this.lastTime = performance.now();
     this.loop(this.lastTime);
+  }
+
+  private createSpaceEnvMap(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+
+    const bg = ctx.createLinearGradient(0, 0, 0, 128);
+    bg.addColorStop(0, '#1e2c54');
+    bg.addColorStop(0.5, '#0c1224');
+    bg.addColorStop(1, '#1a1228');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 256, 128);
+
+    const drawLight = (x: number, y: number, r: number, color: string) => {
+      const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+      g.addColorStop(0, color);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+
+    drawLight(64, 34, 42, 'rgba(255, 245, 224, 0.95)');
+    drawLight(196, 48, 36, 'rgba(120, 195, 255, 0.85)');
+    drawLight(132, 94, 34, 'rgba(210, 130, 255, 0.65)');
+
+    const equirect = new THREE.CanvasTexture(canvas);
+    equirect.mapping = THREE.EquirectangularReflectionMapping;
+    equirect.colorSpace = THREE.SRGBColorSpace;
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envRT = pmrem.fromEquirectangular(equirect);
+    equirect.dispose();
+    pmrem.dispose();
+    return envRT.texture;
   }
 
   private createCoreGlowSprite(): THREE.Sprite {
@@ -428,6 +502,16 @@ export class SceneManager {
     (this.coreGlowSprite.material as THREE.SpriteMaterial).color.setHex(body.coreGlowColor);
     this.coreGlowSprite.scale.setScalar(body.coreRadius * 3.6);
     this.ambientLight.groundColor.setHex(body.ambientTint);
+
+    // Fit real-time PCF shadow frustum snugly around current celestial body for crisp stepped voxel shadows
+    const shadowSpan = Math.max(12, this.world.boundRadius * 1.25);
+    this.keyLight.shadow.camera.left = -shadowSpan;
+    this.keyLight.shadow.camera.right = shadowSpan;
+    this.keyLight.shadow.camera.top = shadowSpan;
+    this.keyLight.shadow.camera.bottom = -shadowSpan;
+    this.keyLight.shadow.camera.near = 10;
+    this.keyLight.shadow.camera.far = Math.max(320, shadowSpan * 6);
+    this.keyLight.shadow.camera.updateProjectionMatrix();
 
     // Smooth camera framing proportional to exact voxel radius (keeping 1x1x1 base unit constant!)
     this.minDistance = Math.max(4.5, body.radius * 0.42);
@@ -601,6 +685,7 @@ export class SceneManager {
 
     audioManager.playBlackHoleImplosion();
     this.particles.spawnImplosionVortex(body.radius, 150, body.atmosphereColor);
+    this.store.recordBlackHoleCollapse();
     this.shakeIntensity = 0.6;
     return true;
   }
@@ -710,6 +795,11 @@ export class SceneManager {
     if (e.button === 0) {
       this.isMiningHeld = true;
       this.beamTickAccumulator = 0;
+
+      // Check if player clicked a passing Golden Meteor first!
+      if (this.tryHitBonusMeteor()) {
+        return;
+      }
 
       // Immediate crit burst strike on click when ready
       const hit = this.raycastFromPointer();
@@ -841,7 +931,7 @@ export class SceneManager {
         true,
       );
 
-      // Spawn instanced mini-voxel shatter debris + fiery impact sparks
+      // Spawn instanced mini-voxel shatter debris + fiery impact sparks + magnetic ore nuggets
       this.particles.spawnSparks(hit.point, isCrit ? 10 : 4, isCrit ? 0xfde047 : 0xffb84d);
       const sampleStep = Math.max(1, Math.floor(res.broken.length / 8));
       let hasRare = false;
@@ -850,6 +940,9 @@ export class SceneManager {
         const def = MATERIALS[b.material];
         if (def.category === 'ore' || def.category === 'exotic' || def.category === 'relic') {
           hasRare = true;
+          this.particles.spawnMagneticLoot(b.x, b.y, b.z, def.color, 2);
+        } else if (i === 0) {
+          this.particles.spawnMagneticLoot(b.x, b.y, b.z, def.color, 1);
         }
         this.particles.spawnVoxelBurst(b.x, b.y, b.z, def.color, isCrit ? 4 : 2, isCrit ? 1.3 : 1);
       }
@@ -938,17 +1031,8 @@ export class SceneManager {
     }
 
     this.beamGroup.visible = true;
-    // Emit beam from lower-right edge of camera viewport
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-
-    const start = this.camera.position
-      .clone()
-      .addScaledVector(right, this.distance * 0.14)
-      .addScaledVector(up, -this.distance * 0.11)
-      .addScaledVector(forward, 1.5);
-
+    // Physically fire the player's mining beam from the orbiting Voxel Mothership's emitter turret!
+    const start = this.mothership.getEmitterWorldPos();
     const end = hit.point;
     const dir = new THREE.Vector3().subVectors(end, start);
     const len = dir.length();
@@ -997,6 +1081,110 @@ export class SceneManager {
       xrayRemaining: this.xrayRemaining,
       xrayCooldown: this.xrayCooldown,
     });
+  }
+
+  private tryHitBonusMeteor(): boolean {
+    if (this.bonusMeteors.length === 0) return false;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    const meshes = this.bonusMeteors.map((m) => m.mesh);
+    const hits = this.raycaster.intersectObjects(meshes, false);
+    if (hits.length === 0) return false;
+
+    const hitMesh = hits[0].object as THREE.Mesh;
+    const idx = this.bonusMeteors.findIndex((m) => m.mesh === hitMesh);
+    if (idx < 0) return false;
+
+    const pos = hitMesh.position.clone();
+    this.scene.remove(hitMesh);
+    hitMesh.geometry.dispose();
+    (hitMesh.material as THREE.Material).dispose();
+    this.bonusMeteors.splice(idx, 1);
+
+    const body = this.store.getCurrentBody();
+    const shards = Math.max(2, Math.round(body.coreShardReward * 0.45));
+    const credits = Math.max(80, Math.round(body.valueMultiplier * this.store.getStats().valueMultiplier * 95));
+    this.store.grantMeteorBonus(shards, credits);
+    this.particles.spawnSparks(pos, 26, 0xfde047);
+    this.particles.spawnShockwave(pos, this.camera.position.clone().normalize(), 0xfde047, Math.max(3, body.radius * 0.5));
+    this.emitScreenPopup(pos, `METEOR +${shards} SHARDS`, '#fde047', true);
+    audioManager.playCoreShatter();
+    return true;
+  }
+
+  private updateCosmicEvents(dt: number, body: CelestialBodyDef): void {
+    // Update active event countdown
+    if (this.activeEventTimer > 0) {
+      this.activeEventTimer -= dt;
+      if (this.activeEventTimer <= 0) {
+        this.store.setActiveEvent(null);
+        this.keyLight.color.setHex(0xfff5e4);
+      } else if (this.store.activeEvent) {
+        this.store.activeEvent.remaining = this.activeEventTimer;
+      }
+    } else {
+      this.nextEventCooldown -= dt;
+      if (this.nextEventCooldown <= 0 && !this.implosionActive) {
+        this.nextEventCooldown = 58 + Math.random() * 26;
+        const isFlare = Math.random() < 0.5;
+        if (isFlare) {
+          this.activeEventTimer = 20;
+          this.keyLight.color.setHex(0xffd27d);
+          this.store.setActiveEvent({
+            kind: 'solar_flare',
+            label: 'SOLAR FLARE',
+            detail: '2× Ore Credits & 2× Overdrive Charge',
+            remaining: 20,
+          });
+          this.store.pushToast('COSMIC EVENT: SOLAR FLARE', '2× Credits & 2× Overdrive for 20s!', '#fde047');
+          audioManager.playUpgrade();
+        } else {
+          this.activeEventTimer = 18;
+          this.store.setActiveEvent({
+            kind: 'meteor_shower',
+            label: 'GOLDEN METEOR SHOWER',
+            detail: 'Click passing Golden Meteors for Core Shards!',
+            remaining: 18,
+          });
+          this.store.pushToast('GOLDEN METEOR SHOWER', 'Click glowing golden meteors flying past!', '#fde047');
+          audioManager.playUpgrade();
+          const orbitDist = Math.max(10, body.radius * 1.65);
+          for (let i = 0; i < 4; i++) {
+            const mSize = Math.max(1.1, body.radius * 0.14);
+            const mesh = new THREE.Mesh(
+              new THREE.DodecahedronGeometry(mSize, 0),
+              new THREE.MeshBasicMaterial({
+                color: new THREE.Color(0xfde047).multiplyScalar(1.35),
+                toneMapped: false,
+              }),
+            );
+            const side = i % 2 === 0 ? -1 : 1;
+            mesh.position.set(
+              side * orbitDist * (1.4 + i * 0.25),
+              (Math.random() - 0.5) * orbitDist * 0.9,
+              (Math.random() - 0.5) * orbitDist * 0.8,
+            );
+            const vel = new THREE.Vector3(-side * (orbitDist * 0.22), (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4);
+            this.scene.add(mesh);
+            this.bonusMeteors.push({ mesh, vel, life: 16 });
+          }
+        }
+      }
+    }
+
+    // Move & spin bonus meteors
+    for (let i = this.bonusMeteors.length - 1; i >= 0; i--) {
+      const m = this.bonusMeteors[i];
+      m.life -= dt;
+      m.mesh.position.addScaledVector(m.vel, dt);
+      m.mesh.rotation.x += dt * 2.2;
+      m.mesh.rotation.y += dt * 1.8;
+      if (m.life <= 0) {
+        this.scene.remove(m.mesh);
+        m.mesh.geometry.dispose();
+        (m.mesh.material as THREE.Material).dispose();
+        this.bonusMeteors.splice(i, 1);
+      }
+    }
   }
 
   private loop = (now: number): void => {
@@ -1116,7 +1304,7 @@ export class SceneManager {
       this.store.setSwarmFrenzyRemaining(this.store.telemetry.swarmFrenzyRemaining - dt);
     }
 
-    // Hover raycast & reticle update
+    // Hover raycast, reticle & live voxel heat-scorch damage overlay
     this.currentHover = this.raycastFromPointer();
     if (this.currentHover) {
       this.reticleMesh.visible = true;
@@ -1127,8 +1315,48 @@ export class SceneManager {
       );
       const rScale = Math.max(1, Math.min(3.2, this.store.getStats().miningRadius * 0.85));
       this.reticleMesh.scale.setScalar(rScale);
+
+      const dmgRatio = this.world.getVoxelDamageRatio(
+        this.currentHover.x,
+        this.currentHover.y,
+        this.currentHover.z,
+        this.store.getStats().hardnessPenetration,
+      );
+      if (dmgRatio > 0.05) {
+        this.damageScorchMesh.visible = true;
+        this.damageScorchMesh.position.set(
+          this.currentHover.x + 0.5,
+          this.currentHover.y + 0.5,
+          this.currentHover.z + 0.5,
+        );
+        const scorchMat = this.damageScorchMesh.material as THREE.MeshBasicMaterial;
+        scorchMat.opacity = 0.2 + dmgRatio * 0.65;
+        scorchMat.color.setHex(dmgRatio > 0.65 ? 0xffe45e : 0xff5a1f);
+      } else {
+        this.damageScorchMesh.visible = false;
+      }
     } else {
       this.reticleMesh.visible = false;
+      this.damageScorchMesh.visible = false;
+    }
+
+    // Update orbiting Voxel Mothership & Dynamic Cosmic Events
+    this.mothership.update(dt, body.radius, this.camera.position);
+    this.updateCosmicEvents(dt, body);
+
+    // Idle Auto-Collapse when enabled and Core is shattered
+    if (
+      this.store.getState().settings.autoCollapse &&
+      this.world.coreShattered &&
+      !this.implosionActive
+    ) {
+      this.autoCollapseTimer += dt;
+      if (this.autoCollapseTimer >= 2.2) {
+        this.autoCollapseTimer = 0;
+        this.triggerBlackHoleCollapse();
+      }
+    } else {
+      this.autoCollapseTimer = 0;
     }
 
     // Hold/drag continuous mining beam ticks
@@ -1190,9 +1418,9 @@ export class SceneManager {
     // Update Black Hole Implosion Finale if active
     this.updateBlackHoleImplosion(dt);
 
-    // Budgeted greedy chunk remeshing
+    // Budgeted greedy chunk remeshing & particles (with Mothership collector magnet!)
     this.world.flushDirtyChunks(8);
-    this.particles.update(dt);
+    this.particles.update(dt, this.mothership.getCollectorWorldPos());
 
     this.starfield.rotation.y += 0.004 * dt;
     if (this.ambientDust) {
@@ -1237,6 +1465,7 @@ export class SceneManager {
     this.world.clear();
     this.particles.dispose();
     this.drones.dispose();
+    this.mothership.dispose();
     this.composer.dispose();
     this.renderer.dispose();
     if (dom.parentElement === this.container) {

@@ -84,6 +84,40 @@ export const SettingsModal: React.FC<Props> = ({ store, onClose }) => {
               cursor: 'pointer',
             }}
           >
+            <span>Idle Auto-Collapse (Black Hole after Core Shatter)</span>
+            <input
+              type="checkbox"
+              checked={settings.autoCollapse}
+              onChange={(e) => store.updateSettings({ autoCollapse: e.target.checked })}
+            />
+          </label>
+
+          <label
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
+            <span>Soft Voxel Self-Shadows (PCF Shadows)</span>
+            <input
+              type="checkbox"
+              checked={settings.enableShadows}
+              onChange={(e) => store.updateSettings({ enableShadows: e.target.checked })}
+            />
+          </label>
+
+          <label
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
             <span>Show Performance Telemetry (FPS / Draw Calls / Triangles)</span>
             <input
               type="checkbox"

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Award,
   Bomb,
   BookOpen,
   Compass,
@@ -27,6 +28,7 @@ export type HudModalKind =
   | 'prestige'
   | 'relics'
   | 'forge'
+  | 'milestones'
   | 'settings';
 
 interface Props {
@@ -164,6 +166,23 @@ export const HudOverlay: React.FC<Props> = ({
               <div className="bar-fill excavation" style={{ width: `${excavationPct}%` }} />
             </div>
           </div>
+
+          {store.activeEvent && (
+            <div
+              className="bar-header"
+              style={{
+                color: '#fde047',
+                fontWeight: 700,
+                background: 'rgba(253, 224, 71, 0.14)',
+                border: '1px solid rgba(253, 224, 71, 0.4)',
+                borderRadius: 8,
+                padding: '4px 8px',
+              }}
+            >
+              <span>✦ {store.activeEvent.label}</span>
+              <span>{Math.ceil(store.activeEvent.remaining)}s</span>
+            </div>
+          )}
 
           {tel.swarmFrenzyRemaining > 0 && (
             <div className="bar-header" style={{ color: '#fde047', fontWeight: 700 }}>
@@ -332,6 +351,11 @@ export const HudOverlay: React.FC<Props> = ({
             <button className="dock-btn" onClick={() => onOpenModal('bloxicon')}>
               <BookOpen size={16} color="#cbd5e1" />
               <span>Bloxicon</span>
+            </button>
+
+            <button className="dock-btn" onClick={() => onOpenModal('milestones')}>
+              <Award size={16} color="#fde047" />
+              <span>Milestones</span>
             </button>
 
             {stats.xrayUnlocked && (

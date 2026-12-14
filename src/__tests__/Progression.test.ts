@@ -108,5 +108,17 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(endless.tier).toBe(13);
     store.launchEndlessSector(3);
     expect(store.getCurrentBody().id).toBe('endless-3');
+
+    // Milestones & Solar Flare bonus
+    store.recordBrokenVoxels(Array(110).fill(MaterialId.Regolith), true);
+    expect(store.getState().unlockedMilestoneIds).toContain('ms_first_100');
+    const beforeFlare = store.getStats().valueMultiplier;
+    store.setActiveEvent({
+      kind: 'solar_flare',
+      label: 'SOLAR FLARE',
+      detail: '2x',
+      remaining: 20,
+    });
+    expect(store.getStats().valueMultiplier).toBeCloseTo(beforeFlare * 2, 4);
   });
 });

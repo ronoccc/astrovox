@@ -1,13 +1,17 @@
 import * as THREE from 'three';
-import { CHUNK_SIZE, MATERIALS, MaterialId } from './VoxelConstants';
+import {
+  CHUNK_SIZE,
+  isTransparentGroup,
+  MATERIALS,
+  MaterialId,
+  SHADER_GROUPS,
+  VoxelShaderGroup,
+} from './VoxelConstants';
 import { VoxelChunk } from './VoxelChunk';
 
 export type VoxelGetter = (wx: number, wy: number, wz: number) => MaterialId;
 
-export interface ChunkMeshResult {
-  solid: THREE.BufferGeometry | null;
-  emissive: THREE.BufferGeometry | null;
-}
+export type ChunkMeshResult = Record<VoxelShaderGroup, THREE.BufferGeometry | null>;
 
 interface MeshAccumulator {
   positions: number[];
@@ -41,6 +45,28 @@ function vertexAO(side1: number, side2: number, corner: number): number {
   return 3 - (side1 + side2 + corner);
 }
 
+/** Deterministic 2-bit per-voxel tone variant (0..3) so adjacent blocks have natural mineral variety */
+function voxelToneBucket(wx: number, wy: number, wz: number): number {
+  let h = Math.imul(wx, 374761393) + Math.imul(wy, 668265263) + Math.imul(wz, 2147483647);
+  h = (h ^ (h >>> 13)) | 0;
+  h = Math.imul(h, 1274126177);
+  return (h >>> 28) & 3;
+}
+
+const ROCK_TONE_SHADES: [number, number, number][] = [
+  [0.74, 0.76, 0.80], // Deep charcoal slate
+  [0.92, 0.91, 0.90], // Neutral basalt
+  [1.08, 0.97, 0.88], // Subtle warm rust-flecked rock
+  [1.14, 1.16, 1.20], // Lighter weathered mineral block
+];
+
+const CRYSTAL_TONE_SHADES: [number, number, number][] = [
+  [0.72, 0.82, 0.95], // Deep saturated translucent tone
+  [0.98, 1.00, 1.00], // Pure crystal tone
+  [1.18, 1.14, 1.08], // Luminous radiant core crystal
+  [1.28, 1.26, 1.32], // Bright icy-hot crystal highlight
+];
+
 /**
  * Greedy face-culled mesher with 4-corner voxel ambient occlusion.
  * Splits standard matte voxels and glowing emissive voxels (ores, magma, cores)
@@ -48,11 +74,24 @@ function vertexAO(side1: number, side2: number, corner: number): number {
  */
 export function buildChunkMesh(chunk: VoxelChunk, getVoxel: VoxelGetter): ChunkMeshResult {
   if (chunk.solidCount === 0) {
-    return { solid: null, emissive: null };
+    return {
+      stone: null,
+      metal: null,
+      magma: null,
+      oreRock: null,
+      crystal: null,
+      gem: null,
+    };
   }
 
-  const solidAcc = createAccumulator();
-  const emissiveAcc = createAccumulator();
+  const accs: Record<VoxelShaderGroup, MeshAccumulator> = {
+    stone: createAccumulator(),
+    metal: createAccumulator(),
+    magma: createAccumulator(),
+    oreRock: createAccumulator(),
+    crystal: createAccumulator(),
+    gem: createAccumulator(),
+  };
 
   const ox = chunk.cx * CHUNK_SIZE;
   const oy = chunk.cy * CHUNK_SIZE;
@@ -123,9 +162,10 @@ export function buildChunkMesh(chunk: VoxelChunk, getVoxel: VoxelGetter): ChunkM
             const ao1 = vertexAO(s10, s01, c10); // (1,0)
             const ao2 = vertexAO(s10, s11, c11); // (1,1)
             const ao3 = vertexAO(s00, s11, c01); // (0,1)
+            const tone = voxelToneBucket(wx, wy, wz);
 
             mask[i + j * CHUNK_SIZE] =
-              mat | (ao0 << 8) | (ao1 << 10) | (ao2 << 12) | (ao3 << 14);
+              mat | (ao0 << 8) | (ao1 << 10) | (ao2 << 12) | (ao3 << 14) | (tone << 16);
             hasFace = true;
           }
         }
@@ -165,26 +205,27 @@ export function buildChunkMesh(chunk: VoxelChunk, getVoxel: VoxelGetter): ChunkM
               }
             }
 
-            // Emit quad
+            // Emit quad into its dedicated PBR archetype bucket
             const matId = (packed & 0xff) as MaterialId;
             const def = MATERIALS[matId];
-            const acc = def.emissive ? emissiveAcc : solidAcc;
+            const acc = accs[def.shaderGroup];
 
             const ao0 = AO_CURVE[(packed >> 8) & 3];
             const ao1 = AO_CURVE[(packed >> 10) & 3];
             const ao2 = AO_CURVE[(packed >> 12) & 3];
             const ao3 = AO_CURVE[(packed >> 14) & 3];
+            const toneIdx = (packed >> 16) & 3;
+            const toneTint = def.emissive ? CRYSTAL_TONE_SHADES[toneIdx] : ROCK_TONE_SHADES[toneIdx];
 
             tmpColor.setHex(def.color);
-            // Push emissive crystal/core voxels into HDR range (>1.0) so UnrealBloomPass makes them glow
             const hdrBoost = def.emissive
               ? matId === MaterialId.CoreMatter
-                ? 1.85
-                : 1.48
+                ? 1.38
+                : 1.08
               : 1.0;
-            const r = tmpColor.r * shade * hdrBoost;
-            const g = tmpColor.g * shade * hdrBoost;
-            const b = tmpColor.b * shade * hdrBoost;
+            const r = tmpColor.r * shade * hdrBoost * toneTint[0];
+            const g = tmpColor.g * shade * hdrBoost * toneTint[1];
+            const b = tmpColor.b * shade * hdrBoost * toneTint[2];
 
             const basePos = [0, 0, 0];
             basePos[axis] = d + (sign > 0 ? 1 : 0);
@@ -213,15 +254,19 @@ export function buildChunkMesh(chunk: VoxelChunk, getVoxel: VoxelGetter): ChunkM
               acc.normals.push(normal[0], normal[1], normal[2]);
             }
 
-            // World-space continuous UVs (1 seamless texture spans 6x6 voxels across chunks)
-            const uvScale = 1 / 6;
+            // Large-scale world-space continuous UVs (4.2 vox for stone/metal/crystals, 2.8 for magma/ore)
+            const uvScale =
+              def.shaderGroup === 'magma' || def.shaderGroup === 'oreRock' ? 1 / 2.8 : 1 / 4.2;
             const u0 = v0[u] * uvScale;
             const v0Coord = v0[v] * uvScale;
             const u1 = u0 + w * uvScale;
             const v1Coord = v0Coord + h * uvScale;
             acc.uvs.push(u0, v0Coord, u1, v0Coord, u1, v1Coord, u0, v1Coord);
 
-            const aos = def.emissive ? [1, 1, 1, 1] : [ao0, ao1, ao2, ao3];
+            const aos =
+              def.shaderGroup === 'crystal' || def.shaderGroup === 'gem'
+                ? [0.85 + ao0 * 0.15, 0.85 + ao1 * 0.15, 0.85 + ao2 * 0.15, 0.85 + ao3 * 0.15]
+                : [ao0, ao1, ao2, ao3];
             acc.colors.push(
               r * aos[0], g * aos[0], b * aos[0],
               r * aos[1], g * aos[1], b * aos[1],
@@ -264,8 +309,9 @@ export function buildChunkMesh(chunk: VoxelChunk, getVoxel: VoxelGetter): ChunkM
     }
   }
 
-  return {
-    solid: buildGeometry(solidAcc),
-    emissive: buildGeometry(emissiveAcc),
-  };
+  const result = {} as ChunkMeshResult;
+  for (const g of SHADER_GROUPS) {
+    result[g] = buildGeometry(accs[g]);
+  }
+  return result;
 }

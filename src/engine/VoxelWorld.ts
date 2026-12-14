@@ -2,10 +2,16 @@ import * as THREE from 'three';
 import { CelestialBodyDef } from '../game/CelestialBodies';
 import { generateCelestialBody } from './BodyGenerator';
 import { buildChunkMesh } from './GreedyMesher';
-import { CHUNK_SIZE, MATERIALS, MaterialId } from './VoxelConstants';
+import {
+  CHUNK_SIZE,
+  MATERIALS,
+  MaterialId,
+  SHADER_GROUPS,
+  VoxelShaderGroup,
+} from './VoxelConstants';
 import { chunkKey, VoxelChunk } from './VoxelChunk';
 import { raycastVoxels, VoxelHit } from './VoxelRaycaster';
-import { createVoxelTextures, VoxelTextureBundle } from './VoxelTextures';
+import { createProceduralVoxelMaterials } from './VoxelShaders';
 
 export interface BrokenVoxel {
   x: number;
@@ -21,10 +27,7 @@ export interface ExcavateResult {
   bodyCompletedNow: boolean;
 }
 
-interface ChunkVisuals {
-  solidMesh: THREE.Mesh | null;
-  emissiveMesh: THREE.Mesh | null;
-}
+type ChunkVisuals = Record<VoxelShaderGroup, THREE.Mesh | null>;
 
 export class VoxelWorld {
   readonly group = new THREE.Group();
@@ -33,9 +36,7 @@ export class VoxelWorld {
   private readonly dirtyQueue: VoxelChunk[] = [];
   private readonly dirtySet = new Set<string>();
 
-  private readonly solidMaterial: THREE.MeshStandardMaterial;
-  private readonly emissiveMaterial: THREE.MeshBasicMaterial;
-  private readonly textures: VoxelTextureBundle;
+  private readonly materials: Record<VoxelShaderGroup, THREE.MeshStandardMaterial>;
   private xrayActive = false;
 
   currentBody: CelestialBodyDef | null = null;
@@ -47,24 +48,7 @@ export class VoxelWorld {
   boundRadius = 10;
 
   constructor() {
-    this.textures = createVoxelTextures();
-
-    this.solidMaterial = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      map: this.textures.rockMap,
-      bumpMap: this.textures.rockBump,
-      bumpScale: 0.16,
-      roughnessMap: this.textures.rockRoughness,
-      roughness: 0.85,
-      metalness: 0.18,
-      flatShading: false,
-    });
-
-    this.emissiveMaterial = new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      map: this.textures.crystalMap,
-      toneMapped: false,
-    });
+    this.materials = createProceduralVoxelMaterials();
   }
 
   loadBody(body: CelestialBodyDef, rareVeinBoost = 0, relicBoost = 0): void {
@@ -93,13 +77,12 @@ export class VoxelWorld {
 
   clear(): void {
     for (const vis of this.visuals.values()) {
-      if (vis.solidMesh) {
-        vis.solidMesh.geometry.dispose();
-        this.group.remove(vis.solidMesh);
-      }
-      if (vis.emissiveMesh) {
-        vis.emissiveMesh.geometry.dispose();
-        this.group.remove(vis.emissiveMesh);
+      for (const g of SHADER_GROUPS) {
+        const mesh = vis[g];
+        if (mesh) {
+          mesh.geometry.dispose();
+          this.group.remove(mesh);
+        }
       }
     }
     this.visuals.clear();
@@ -111,10 +94,13 @@ export class VoxelWorld {
   setXRayMode(active: boolean): void {
     if (this.xrayActive === active) return;
     this.xrayActive = active;
-    this.solidMaterial.transparent = active;
-    this.solidMaterial.opacity = active ? 0.22 : 1.0;
-    this.solidMaterial.depthWrite = !active;
-    this.solidMaterial.needsUpdate = true;
+    for (const g of ['stone', 'metal'] as VoxelShaderGroup[]) {
+      const m = this.materials[g];
+      m.transparent = active;
+      m.opacity = active ? 0.2 : 1.0;
+      m.depthWrite = !active;
+      m.needsUpdate = true;
+    }
   }
 
   private toChunkCoord(w: number): number {
@@ -133,6 +119,23 @@ export class VoxelWorld {
     if (!chunk) return MaterialId.Air;
     return chunk.get(this.toLocalCoord(wx), this.toLocalCoord(wy), this.toLocalCoord(wz));
   };
+
+  getVoxelDamageRatio(wx: number, wy: number, wz: number, hardnessPenetration = 0): number {
+    const chunk = this.chunks.get(
+      chunkKey(this.toChunkCoord(wx), this.toChunkCoord(wy), this.toChunkCoord(wz)),
+    );
+    if (!chunk) return 0;
+    const lx = this.toLocalCoord(wx);
+    const ly = this.toLocalCoord(wy);
+    const lz = this.toLocalCoord(wz);
+    const mat = chunk.get(lx, ly, lz);
+    if (mat === MaterialId.Air) return 0;
+    const dmg = chunk.getDamage(lx, ly, lz);
+    if (dmg <= 0) return 0;
+    const bodyHardness = this.currentBody?.hardnessMultiplier ?? 1;
+    const maxHp = Math.max(1, MATERIALS[mat].hardness * bodyHardness * (1 - Math.min(0.78, hardnessPenetration)));
+    return Math.min(1, dmg / maxHp);
+  }
 
   private setVoxelRaw(wx: number, wy: number, wz: number, mat: MaterialId): void {
     const cx = this.toChunkCoord(wx);
@@ -195,38 +198,29 @@ export class VoxelWorld {
       const result = buildChunkMesh(chunk, this.getVoxel);
       let vis = this.visuals.get(chunk.key);
       if (!vis) {
-        vis = { solidMesh: null, emissiveMesh: null };
+        vis = { stone: null, metal: null, magma: null, oreRock: null, crystal: null, gem: null };
         this.visuals.set(chunk.key, vis);
       }
 
-      if (vis.solidMesh) {
-        vis.solidMesh.geometry.dispose();
-        if (result.solid) {
-          vis.solidMesh.geometry = result.solid;
-        } else {
-          this.group.remove(vis.solidMesh);
-          vis.solidMesh = null;
+      for (const g of SHADER_GROUPS) {
+        const existing = vis[g];
+        const nextGeom = result[g];
+        if (existing) {
+          existing.geometry.dispose();
+          if (nextGeom) {
+            existing.geometry = nextGeom;
+          } else {
+            this.group.remove(existing);
+            vis[g] = null;
+          }
+        } else if (nextGeom) {
+          const mesh = new THREE.Mesh(nextGeom, this.materials[g]);
+          mesh.frustumCulled = true;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          this.group.add(mesh);
+          vis[g] = mesh;
         }
-      } else if (result.solid) {
-        const mesh = new THREE.Mesh(result.solid, this.solidMaterial);
-        mesh.frustumCulled = true;
-        this.group.add(mesh);
-        vis.solidMesh = mesh;
-      }
-
-      if (vis.emissiveMesh) {
-        vis.emissiveMesh.geometry.dispose();
-        if (result.emissive) {
-          vis.emissiveMesh.geometry = result.emissive;
-        } else {
-          this.group.remove(vis.emissiveMesh);
-          vis.emissiveMesh = null;
-        }
-      } else if (result.emissive) {
-        const mesh = new THREE.Mesh(result.emissive, this.emissiveMaterial);
-        mesh.frustumCulled = true;
-        this.group.add(mesh);
-        vis.emissiveMesh = mesh;
       }
 
       processed++;

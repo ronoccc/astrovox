@@ -1,5 +1,6 @@
 import { CELESTIAL_BODIES, CelestialBodyDef, getBodyById } from './CelestialBodies';
 import { createEndlessBody } from './CustomBodyForge';
+import { MILESTONES } from './Milestones';
 import { rollRelicDrop } from './RelicSystem';
 import { CurrencyType, getSkillCost, SKILL_MAP, SKILL_NODES } from './SkillTreeData';
 import { computeEffectiveStats, EffectiveStats } from './StatsCalculator';
@@ -9,6 +10,15 @@ export interface GameSettings {
   bloomStrength: number;
   audioVolume: number;
   showPerfHud: boolean;
+  enableShadows: boolean;
+  autoCollapse: boolean;
+}
+
+export interface CosmicEventState {
+  kind: 'solar_flare' | 'meteor_shower';
+  label: string;
+  detail: string;
+  remaining: number;
 }
 
 export interface PerfTelemetry {
@@ -34,6 +44,8 @@ export interface SaveState {
   discoveredMaterials: Record<number, number>; // MaterialId -> total count mined
   ownedRelicIds: string[];
   equippedRelicIds: string[];
+  unlockedMilestoneIds: string[];
+  blackHoleCount: number;
   endlessSectorLevel: number;
   supernovaCount: number;
   settings: GameSettings;
@@ -79,12 +91,16 @@ function createDefaultSave(): SaveState {
     discoveredMaterials: {},
     ownedRelicIds: [],
     equippedRelicIds: [],
+    unlockedMilestoneIds: [],
+    blackHoleCount: 0,
     endlessSectorLevel: 1,
     supernovaCount: 0,
     settings: {
-      bloomStrength: 0.56,
+      bloomStrength: 0.48,
       audioVolume: 0.35,
       showPerfHud: true,
+      enableShadows: true,
+      autoCollapse: false,
     },
     lastSavedAt: Date.now(),
   };
@@ -122,6 +138,8 @@ export class GameStore {
     triangles: 0,
   };
 
+  activeEvent: CosmicEventState | null = null;
+
   toasts: ToastMessage[] = [];
 
   constructor(initialSave?: SaveState) {
@@ -131,6 +149,8 @@ export class GameStore {
       this.state.masteredBodyIds,
       this.state.supernovaCount,
       this.state.equippedRelicIds,
+      false,
+      this.state.unlockedMilestoneIds,
       false,
     );
     if (!initialSave) {
@@ -187,11 +207,15 @@ export class GameStore {
         masteredBodyIds: parsed.masteredBodyIds ?? [],
         ownedRelicIds: parsed.ownedRelicIds ?? [],
         equippedRelicIds: parsed.equippedRelicIds ?? [],
+        unlockedMilestoneIds: parsed.unlockedMilestoneIds ?? [],
+        blackHoleCount: parsed.blackHoleCount ?? 0,
         endlessSectorLevel: parsed.endlessSectorLevel ?? 1,
         settings: {
-          bloomStrength: parsed.settings?.bloomStrength ?? 0.56,
+          bloomStrength: parsed.settings?.bloomStrength ?? 0.48,
           audioVolume: parsed.settings?.audioVolume ?? 0.35,
           showPerfHud: parsed.settings?.showPerfHud ?? true,
+          enableShadows: parsed.settings?.enableShadows ?? true,
+          autoCollapse: parsed.settings?.autoCollapse ?? false,
         },
       };
     } catch {
@@ -322,6 +346,75 @@ export class GameStore {
     this.emit();
   }
 
+  setActiveEvent(ev: CosmicEventState | null): void {
+    const wasFlare = this.activeEvent?.kind === 'solar_flare';
+    const isFlare = ev?.kind === 'solar_flare';
+    this.activeEvent = ev;
+    if (wasFlare !== isFlare) {
+      this.recomputeStats();
+    }
+    this.emit();
+  }
+
+  recordBlackHoleCollapse(): void {
+    this.state.blackHoleCount++;
+    this.checkMilestones();
+    this.saveNow();
+    this.emit();
+  }
+
+  grantMeteorBonus(shards: number, credits: number): void {
+    this.state.coreShards += shards;
+    this.state.credits += credits;
+    this.state.totalCreditsEarned += credits;
+    this.pushToast(
+      'GOLDEN METEOR INTERCEPTED!',
+      `+${shards} Core Shards & +${formatNumber(credits)} Credits!`,
+      '#fde047',
+    );
+    this.checkMilestones();
+    this.saveNow();
+    this.emit();
+  }
+
+  checkMilestones(): void {
+    const highestTier = this.state.unlockedBodyIds.reduce((max, id) => {
+      const b = CELESTIAL_BODIES.find((c) => c.id === id);
+      return b ? Math.max(max, b.tier) : max;
+    }, 1);
+    const totalDrones =
+      this.stats.scoutCount +
+      this.stats.bargeCount +
+      this.stats.trenchCount +
+      this.stats.seekerCount;
+
+    const ctx = {
+      totalVoxelsMined: this.state.totalVoxelsMined,
+      totalCreditsEarned: this.state.totalCreditsEarned,
+      crackedCount: this.state.crackedBodyIds.length,
+      masteredCount: this.state.masteredBodyIds.length,
+      relicCount: this.state.ownedRelicIds.length,
+      blackHoleCount: this.state.blackHoleCount,
+      supernovaCount: this.state.supernovaCount,
+      totalDrones,
+      highestTierUnlocked: highestTier,
+    };
+
+    let unlockedAny = false;
+    for (const m of MILESTONES) {
+      if (this.state.unlockedMilestoneIds.includes(m.id)) continue;
+      if (m.check(ctx)) {
+        this.state.unlockedMilestoneIds = [...this.state.unlockedMilestoneIds, m.id];
+        this.pushToast(`MILESTONE: ${m.name.toUpperCase()}`, m.rewardText, '#fde047');
+        unlockedAny = true;
+      }
+    }
+    if (unlockedAny) {
+      this.recomputeStats();
+      this.scheduleSave();
+    }
+  }
+
   launchCustomBody(body: CelestialBodyDef): void {
     this.activeCustomBody = body;
     for (const cb of this.bodyChangeListeners) cb(body, true);
@@ -396,6 +489,7 @@ export class GameStore {
       this.telemetry.comboHeat = Math.min(1, this.telemetry.comboHeat + 0.085);
     }
 
+    this.checkMilestones();
     this.scheduleSave();
     this.emit();
     return rounded;
@@ -556,12 +650,15 @@ export class GameStore {
       discoveredMaterials: { ...this.state.discoveredMaterials },
       ownedRelicIds: [...this.state.ownedRelicIds],
       equippedRelicIds: [...this.state.equippedRelicIds],
+      unlockedMilestoneIds: [...this.state.unlockedMilestoneIds],
+      blackHoleCount: this.state.blackHoleCount,
       endlessSectorLevel: this.state.endlessSectorLevel,
       settings: { ...this.state.settings },
     };
     this.activeCustomBody = null;
 
     this.recomputeStats();
+    this.checkMilestones();
     const firstBody = CELESTIAL_BODIES[0];
     for (const cb of this.bodyChangeListeners) cb(firstBody, true);
     this.pushToast(
@@ -611,6 +708,8 @@ export class GameStore {
       this.state.supernovaCount,
       this.state.equippedRelicIds,
       this.telemetry.swarmFrenzyRemaining > 0,
+      this.state.unlockedMilestoneIds,
+      this.activeEvent?.kind === 'solar_flare',
     );
   }
 }
