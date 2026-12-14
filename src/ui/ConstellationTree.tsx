@@ -59,8 +59,14 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
 
   const visibleNodes = useMemo(() => {
     const showSupernova = store.canPrestige() || state.supernovaCount > 0 || state.astralEssence > 0;
-    return SKILL_NODES.filter((n) => n.branch !== 'supernova' || showSupernova);
-  }, [state.supernovaCount, state.astralEssence, state.crackedBodyIds]);
+    return SKILL_NODES.filter((n) => {
+      if (n.branch === 'supernova' && !showSupernova) return false;
+      // Fog of War: only reveal Genesis, owned nodes, or nodes directly connected to an owned parent!
+      if (n.parents.length === 0) return true;
+      if ((state.skills[n.id] ?? 0) > 0) return true;
+      return n.parents.some((pid) => (state.skills[pid] ?? 0) > 0);
+    });
+  }, [state.skills, state.supernovaCount, state.astralEssence, state.crackedBodyIds]);
 
   const visibleIds = useMemo(() => new Set(visibleNodes.map((n) => n.id)), [visibleNodes]);
 

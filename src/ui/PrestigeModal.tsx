@@ -86,7 +86,7 @@ export const PrestigeModal: React.FC<Props> = ({ store, onClose }) => {
               </div>
               {!canSupernova && (
                 <div style={{ fontSize: 12, color: '#fb923c' }}>
-                  Crack the Core of <strong>Selene (Tier 4)</strong> to unlock Layer 1 Supernova.
+                  Crack the Core of <strong>Terravox (Tier 5)</strong> to unlock Layer 1 Supernova.
                 </div>
               )}
               <button
@@ -134,7 +134,7 @@ export const PrestigeModal: React.FC<Props> = ({ store, onClose }) => {
               </div>
               {!canSing && (
                 <div style={{ fontSize: 12, color: '#fb923c' }}>
-                  Complete <strong>2 Supernovas</strong> or crack <strong>Sol-Ignis (Tier 8)</strong> to unlock
+                  Complete <strong>3 Supernovas</strong> or crack <strong>Aethelgard (Tier 9)</strong> to unlock
                   Galactic Singularity.
                 </div>
               )}
@@ -179,7 +179,7 @@ export const PrestigeModal: React.FC<Props> = ({ store, onClose }) => {
               </div>
               {!canAsc && (
                 <div style={{ fontSize: 12, color: '#fb923c' }}>
-                  Complete <strong>2 Galactic Singularities</strong> to unlock Cosmic Ascension.
+                  Complete <strong>3 Galactic Singularities</strong> to unlock Cosmic Ascension.
                 </div>
               )}
               <button

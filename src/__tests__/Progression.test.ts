@@ -40,11 +40,8 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.isSkillUnlocked('exc_power')).toBe(false);
     expect(store.buySkill('exc_power')).toBe(false);
 
-    store.recordBrokenVoxels(
-      [MaterialId.IronOre, MaterialId.IronOre, MaterialId.IronOre],
-      true,
-    );
-    expect(store.getState().credits).toBeGreaterThanOrEqual(21);
+    store.recordBrokenVoxels(Array(8).fill(MaterialId.IronOre), true);
+    expect(store.getState().credits).toBeGreaterThanOrEqual(45);
     expect(store.buySkill('genesis')).toBe(true);
     expect(store.isSkillUnlocked('exc_power')).toBe(true);
     expect(store.isSkillUnlocked('qnt_overclock')).toBe(true);
@@ -54,17 +51,19 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.getState().coreShards).toBeGreaterThan(0);
   });
 
-  it('triggers Supernova prestige cleanly after cracking Selene', () => {
+  it('triggers Supernova prestige cleanly after cracking Terravox', () => {
     const store = new GameStore();
     expect(store.canPrestige()).toBe(false);
 
-    // Progress through Pebble-7 -> Ceres Minor -> Halley-X -> Selene
+    // Progress through Pebble-7 -> Ceres Minor -> Halley-X -> Selene -> Terravox
     store.handleCoreShattered();
     store.selectBody('ceres-minor');
     store.handleCoreShattered();
     store.selectBody('halley-x');
     store.handleCoreShattered();
     store.selectBody('selene');
+    store.handleCoreShattered();
+    store.selectBody('terravox');
     store.handleCoreShattered();
 
     expect(store.canPrestige()).toBe(true);
@@ -81,7 +80,9 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
   it('drops & equips Relic Modules, charges Overdrive, and launches Custom & Endless bodies', () => {
     const store = new GameStore();
 
-    // Cracking core grants a Relic drop
+    // Cracking Tier 2+ core grants a Relic drop
+    store.handleCoreShattered();
+    store.selectBody('ceres-minor');
     store.handleCoreShattered();
     expect(store.getState().ownedRelicIds.length).toBeGreaterThan(0);
     const relicId = store.getState().ownedRelicIds[0];
@@ -145,7 +146,7 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(variantBody.name).not.toBe('Pebble-7');
     expect(variantBody.diameter).toBeGreaterThanOrEqual(7);
 
-    // Layer 2 Singularity & Layer 3 Ascension unlock path
+    // Layer 2 Singularity (3 Supernovas) & Layer 3 Ascension (3 Singularities)
     store.handleCoreShattered();
     store.selectBody('ceres-minor');
     store.handleCoreShattered();
@@ -153,6 +154,9 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     store.handleCoreShattered();
     store.selectBody('selene');
     store.handleCoreShattered();
+    store.selectBody('terravox');
+    store.handleCoreShattered();
+    expect(store.triggerSupernova()).toBe(true);
     expect(store.triggerSupernova()).toBe(true);
     expect(store.triggerSupernova()).toBe(true);
     expect(store.canSingularity()).toBe(true);
@@ -160,7 +164,8 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.getState().singularityCores).toBeGreaterThan(0);
     expect(store.buyCosmicPerk('sing_power')).toBe(true);
 
-    // 2nd Singularity unlocks Layer 3 Cosmic Ascension
+    // 3 Singularities unlock Layer 3 Cosmic Ascension
+    expect(store.triggerGalacticSingularity()).toBe(true);
     expect(store.triggerGalacticSingularity()).toBe(true);
     expect(store.canAscend()).toBe(true);
     expect(store.triggerCosmicAscension()).toBe(true);
@@ -178,16 +183,22 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(start.research).toBe(false);
     expect(start.forge).toBe(false);
 
-    // Mining 15+ credits unlocks Skill Tree first
-    store.recordBrokenVoxels(Array(10).fill(MaterialId.IronOre), true);
+    // Mining 65+ credits unlocks Skill Tree first
+    store.recordBrokenVoxels(Array(12).fill(MaterialId.IronOre), true);
     expect(getUnlockedFeatures(store.getState()).skillTree).toBe(true);
     expect(getUnlockedFeatures(store.getState()).starmap).toBe(false);
 
-    // Cracking first Core unlocks Starmap, Overdrive, and Relics
+    // Cracking Pebble-7 unlocks Starmap (Overdrive & Relics wait for Tier 2!)
     store.handleCoreShattered();
-    const afterCore = getUnlockedFeatures(store.getState());
-    expect(afterCore.starmap).toBe(true);
-    expect(afterCore.overdrive).toBe(true);
-    expect(afterCore.relics).toBe(true);
+    const afterCore1 = getUnlockedFeatures(store.getState());
+    expect(afterCore1.starmap).toBe(true);
+    expect(afterCore1.overdrive).toBe(false);
+
+    // Cracking Ceres Minor unlocks Overdrive & Relics
+    store.selectBody('ceres-minor');
+    store.handleCoreShattered();
+    const afterCore2 = getUnlockedFeatures(store.getState());
+    expect(afterCore2.overdrive).toBe(true);
+    expect(afterCore2.relics).toBe(true);
   });
 });

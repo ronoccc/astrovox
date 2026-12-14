@@ -525,8 +525,8 @@ export class GameStore {
   // ===================== LAYERS 2 & 3 PRESTIGE (SINGULARITY & ASCENSION) =====================
   canSingularity(): boolean {
     return (
-      this.state.supernovaCount >= 2 ||
-      this.state.crackedBodyIds.includes('sol-ignis') ||
+      this.state.supernovaCount >= 3 ||
+      this.state.crackedBodyIds.includes('aethelgard') ||
       this.state.singularityCount > 0
     );
   }
@@ -576,7 +576,7 @@ export class GameStore {
   }
 
   canAscend(): boolean {
-    return this.state.singularityCount >= 2 || this.state.ascensionCount > 0;
+    return this.state.singularityCount >= 3 || this.state.ascensionCount > 0;
   }
 
   getPendingAscensionShards(): number {
@@ -907,7 +907,10 @@ export class GameStore {
     } else if (!body.id.startsWith('custom-')) {
       if (!this.state.crackedBodyIds.includes(body.id)) {
         this.state.crackedBodyIds = [...this.state.crackedBodyIds, body.id];
-        this.grantRelicDrop(body.tier);
+        // Relics begin dropping from Tier 2+ cores so Tier 1 stays focused
+        if (body.tier >= 2) {
+          this.grantRelicDrop(body.tier);
+        }
       }
     }
 
@@ -1016,8 +1019,8 @@ export class GameStore {
   }
 
   canPrestige(): boolean {
-    // Unlocked once Selene (Tier 3) core has been cracked
-    return this.state.crackedBodyIds.includes('selene') || this.state.supernovaCount > 0;
+    // Layer 1 Supernova unlocks once Terravox (Tier 5) core has been cracked
+    return this.state.crackedBodyIds.includes('terravox') || this.state.supernovaCount > 0;
   }
 
   getPendingAstralEssence(): number {
