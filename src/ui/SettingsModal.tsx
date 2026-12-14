@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Copy, Download, Settings, Trash2, Upload, X } from 'lucide-react';
+import { BarChart3, Copy, Download, Settings, Trash2, Upload, X } from 'lucide-react';
 import { GameStore } from '../game/GameStore';
 
 interface Props {
@@ -21,6 +21,17 @@ export const SettingsModal: React.FC<Props> = ({ store, onClose }) => {
     } catch {
       setImportText(str);
       setStatus('Save string placed in box below — copy it manually.');
+    }
+  };
+
+  const handleCopyTelemetry = async () => {
+    const json = store.exportBalanceTelemetryJson();
+    try {
+      await navigator.clipboard.writeText(json);
+      setStatus('Balance telemetry JSON copied to clipboard!');
+    } catch {
+      setImportText(json);
+      setStatus('Balance telemetry placed in box below — copy it manually.');
     }
   };
 
@@ -217,7 +228,7 @@ export const SettingsModal: React.FC<Props> = ({ store, onClose }) => {
 
           <div className="stat-summary-box" style={{ gap: 10 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: '#cbd5e1' }}>Save Persistence</div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 className="buy-btn secondary"
                 style={{ flex: 1, display: 'inline-flex', justifyContent: 'center', gap: 6 }}
@@ -231,6 +242,13 @@ export const SettingsModal: React.FC<Props> = ({ store, onClose }) => {
                 onClick={handleImport}
               >
                 <Upload size={14} /> Import Save
+              </button>
+              <button
+                className="buy-btn secondary"
+                style={{ flex: '1 1 100%', display: 'inline-flex', justifyContent: 'center', gap: 6 }}
+                onClick={handleCopyTelemetry}
+              >
+                <BarChart3 size={14} color="#34d399" /> Copy Balance Telemetry JSON
               </button>
             </div>
             <textarea

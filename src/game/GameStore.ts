@@ -53,6 +53,47 @@ export interface PerfTelemetry {
   triangles: number;
 }
 
+export type CreditSource =
+  | 'manualBeam'
+  | 'clickCrit'
+  | 'drones'
+  | 'overdrive'
+  | 'fleet'
+  | 'offline'
+  | 'meteors'
+  | 'salvage';
+
+export type VoxelBreakSource =
+  | 'manualBeam'
+  | 'clickCrit'
+  | 'drones'
+  | 'overdrive'
+  | 'weakpoint'
+  | 'volatile'
+  | 'seismic'
+  | 'vortex';
+
+export interface RunTelemetry {
+  startedAt: number;
+  activePlaytimeSec: number;
+  creditsBySource: Record<CreditSource, number>;
+  voxelsBySource: Record<VoxelBreakSource, number>;
+  overdriveUses: {
+    solar_lance: number;
+    antimatter_bomb: number;
+    swarm_frenzy: number;
+  };
+  weakpointsHit: number;
+  maxWeakpointChain: number;
+  meteorsIntercepted: number;
+  firstSkillUnlockSec: number | null;
+  firstUpgradeSec: number | null;
+  firstSupernovaSec: number | null;
+  tierCrackedAtSec: Record<string, number>;
+  tierMasteredAtSec: Record<string, number>;
+  firstSkillsBought: { skillId: string; level: number; atSec: number }[];
+}
+
 export interface SaveState {
   version: number;
   credits: number;
@@ -84,6 +125,7 @@ export interface SaveState {
   supernovaCount: number;
   singularityCount: number;
   ascensionCount: number;
+  runTelemetry: RunTelemetry;
   settings: GameSettings;
   lastSavedAt: number;
 }
@@ -123,6 +165,47 @@ function createDefaultRawOres(): Record<RawOreKey, number> {
   };
 }
 
+function createDefaultRunTelemetry(): RunTelemetry {
+  return {
+    startedAt: Date.now(),
+    activePlaytimeSec: 0,
+    creditsBySource: {
+      manualBeam: 0,
+      clickCrit: 0,
+      drones: 0,
+      overdrive: 0,
+      fleet: 0,
+      offline: 0,
+      meteors: 0,
+      salvage: 0,
+    },
+    voxelsBySource: {
+      manualBeam: 0,
+      clickCrit: 0,
+      drones: 0,
+      overdrive: 0,
+      weakpoint: 0,
+      volatile: 0,
+      seismic: 0,
+      vortex: 0,
+    },
+    overdriveUses: {
+      solar_lance: 0,
+      antimatter_bomb: 0,
+      swarm_frenzy: 0,
+    },
+    weakpointsHit: 0,
+    maxWeakpointChain: 0,
+    meteorsIntercepted: 0,
+    firstSkillUnlockSec: null,
+    firstUpgradeSec: null,
+    firstSupernovaSec: null,
+    tierCrackedAtSec: {},
+    tierMasteredAtSec: {},
+    firstSkillsBought: [],
+  };
+}
+
 function createDefaultSave(): SaveState {
   return {
     version: 3,
@@ -155,6 +238,7 @@ function createDefaultSave(): SaveState {
     supernovaCount: 0,
     singularityCount: 0,
     ascensionCount: 0,
+    runTelemetry: createDefaultRunTelemetry(),
     settings: {
       bloomStrength: 0.48,
       audioVolume: 0.35,
@@ -261,6 +345,7 @@ export class GameStore {
     const earned = Math.max(1, Math.round(estCreditsPerSec * elapsedSec));
     this.state.credits += earned;
     this.state.totalCreditsEarned += earned;
+    this.state.runTelemetry.creditsBySource.offline += earned;
     this.pushToast(
       'OFFLINE DRONE HARVEST',
       `Your orbital fleet mined +${formatNumber(earned)} Credits while away (${Math.floor(elapsedSec / 60)}m)!`,
@@ -302,6 +387,25 @@ export class GameStore {
         ascensionShards: parsed.ascensionShards ?? 0,
         singularityCount: parsed.singularityCount ?? 0,
         ascensionCount: parsed.ascensionCount ?? 0,
+        runTelemetry: {
+          ...createDefaultRunTelemetry(),
+          ...(parsed.runTelemetry ?? {}),
+          creditsBySource: {
+            ...createDefaultRunTelemetry().creditsBySource,
+            ...(parsed.runTelemetry?.creditsBySource ?? {}),
+          },
+          voxelsBySource: {
+            ...createDefaultRunTelemetry().voxelsBySource,
+            ...(parsed.runTelemetry?.voxelsBySource ?? {}),
+          },
+          overdriveUses: {
+            ...createDefaultRunTelemetry().overdriveUses,
+            ...(parsed.runTelemetry?.overdriveUses ?? {}),
+          },
+          tierCrackedAtSec: { ...(parsed.runTelemetry?.tierCrackedAtSec ?? {}) },
+          tierMasteredAtSec: { ...(parsed.runTelemetry?.tierMasteredAtSec ?? {}) },
+          firstSkillsBought: [...(parsed.runTelemetry?.firstSkillsBought ?? [])],
+        },
         settings: {
           bloomStrength: parsed.settings?.bloomStrength ?? 0.48,
           audioVolume: parsed.settings?.audioVolume ?? 0.35,
@@ -480,6 +584,7 @@ export class GameStore {
         const gained = Math.round(fleetCredits);
         this.state.credits += gained;
         this.state.totalCreditsEarned += gained;
+        this.state.runTelemetry.creditsBySource.fleet += gained;
         dirty = true;
       }
     }
@@ -774,10 +879,77 @@ export class GameStore {
     this.emit();
   }
 
+  recordActivePlaytime(dtSec: number): void {
+    if (dtSec <= 0 || !Number.isFinite(dtSec)) return;
+    this.state.runTelemetry.activePlaytimeSec += dtSec;
+    if (
+      this.state.runTelemetry.firstSkillUnlockSec === null &&
+      (this.state.totalCreditsEarned >= 80 || this.state.totalVoxelsMined >= 45)
+    ) {
+      this.state.runTelemetry.firstSkillUnlockSec = Math.round(
+        this.state.runTelemetry.activePlaytimeSec,
+      );
+    }
+  }
+
+  recordOverdriveUse(kind: 'solar_lance' | 'antimatter_bomb' | 'swarm_frenzy'): void {
+    this.state.runTelemetry.overdriveUses[kind] =
+      (this.state.runTelemetry.overdriveUses[kind] ?? 0) + 1;
+    this.scheduleSave();
+  }
+
+  recordWeakpointHit(chain: number): void {
+    this.state.runTelemetry.weakpointsHit += 1;
+    if (chain > this.state.runTelemetry.maxWeakpointChain) {
+      this.state.runTelemetry.maxWeakpointChain = chain;
+    }
+    this.scheduleSave();
+  }
+
+  exportBalanceTelemetryJson(): string {
+    const body = this.getCurrentBody();
+    const report = {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      progression: {
+        currentBodyId: body.id,
+        currentTier: body.tier,
+        unlockedCount: this.state.unlockedBodyIds.length,
+        crackedCount: this.state.crackedBodyIds.length,
+        masteredCount: this.state.masteredBodyIds.length,
+        supernovaCount: this.state.supernovaCount,
+        totalCreditsEarned: this.state.totalCreditsEarned,
+        totalVoxelsMined: this.state.totalVoxelsMined,
+        credits: this.state.credits,
+        coreShards: this.state.coreShards,
+        starlight: this.state.starlight,
+        astralEssence: this.state.astralEssence,
+        equippedRelicIds: this.state.equippedRelicIds,
+        skills: this.state.skills,
+      },
+      effectiveStats: {
+        beamDamage: Number(this.stats.beamDamage.toFixed(2)),
+        beamTickRate: Number(this.stats.beamTickRate.toFixed(2)),
+        miningRadius: Number(this.stats.miningRadius.toFixed(2)),
+        valueMultiplier: Number(this.stats.valueMultiplier.toFixed(2)),
+        droneDamage: Number(this.stats.droneDamage.toFixed(2)),
+        totalDrones:
+          this.stats.scoutCount +
+          this.stats.bargeCount +
+          this.stats.trenchCount +
+          this.stats.seekerCount,
+      },
+      runTelemetry: this.state.runTelemetry,
+    };
+    return JSON.stringify(report, null, 2);
+  }
+
   grantMeteorBonus(shards: number, credits: number): void {
     this.state.coreShards += shards;
     this.state.credits += credits;
     this.state.totalCreditsEarned += credits;
+    this.state.runTelemetry.creditsBySource.meteors += credits;
+    this.state.runTelemetry.meteorsIntercepted += 1;
     this.pushToast(
       'GOLDEN METEOR INTERCEPTED!',
       `+${shards} Core Shards & +${formatNumber(credits)} Credits!`,
@@ -861,20 +1033,28 @@ export class GameStore {
     return this.state[type];
   }
 
-  grantDirectCredits(amount: number): number {
+  grantDirectCredits(amount: number, source: CreditSource = 'salvage'): number {
     const body = this.getCurrentBody();
     if (body.isSandbox) return 0;
     const rounded = Math.max(0, Math.round(amount));
     if (rounded <= 0) return 0;
     this.state.credits += rounded;
     this.state.totalCreditsEarned += rounded;
+    this.state.runTelemetry.creditsBySource[source] =
+      (this.state.runTelemetry.creditsBySource[source] ?? 0) + rounded;
     this.checkMilestones();
     this.scheduleSave();
     this.emit();
     return rounded;
   }
 
-  recordBrokenVoxels(materials: MaterialId[], isManual: boolean, chargeOverdrive = true): number {
+  recordBrokenVoxels(
+    materials: MaterialId[],
+    isManual: boolean,
+    chargeOverdrive = true,
+    creditSource?: CreditSource,
+    voxelSource?: VoxelBreakSource,
+  ): number {
     if (materials.length === 0) return 0;
     const body = this.getCurrentBody();
     if (body.isSandbox) return 0;
@@ -908,6 +1088,21 @@ export class GameStore {
     this.state.credits += rounded;
     this.state.totalCreditsEarned += rounded;
     this.state.totalVoxelsMined += materials.length;
+
+    const cSrc: CreditSource = creditSource ?? (isManual ? 'manualBeam' : 'drones');
+    const vSrc: VoxelBreakSource = voxelSource ?? (isManual ? 'manualBeam' : 'drones');
+    this.state.runTelemetry.creditsBySource[cSrc] =
+      (this.state.runTelemetry.creditsBySource[cSrc] ?? 0) + rounded;
+    this.state.runTelemetry.voxelsBySource[vSrc] =
+      (this.state.runTelemetry.voxelsBySource[vSrc] ?? 0) + materials.length;
+    if (
+      this.state.runTelemetry.firstSkillUnlockSec === null &&
+      (this.state.totalCreditsEarned >= 80 || this.state.totalVoxelsMined >= 45)
+    ) {
+      this.state.runTelemetry.firstSkillUnlockSec = Math.round(
+        this.state.runTelemetry.activePlaytimeSec,
+      );
+    }
 
     // Charge Super-Weapon Overdrive bar (disabled for Super-Weapon strikes to prevent infinite self-refund)
     if (chargeOverdrive) {
@@ -961,6 +1156,11 @@ export class GameStore {
     } else if (!body.id.startsWith('custom-')) {
       if (!this.state.crackedBodyIds.includes(body.id)) {
         this.state.crackedBodyIds = [...this.state.crackedBodyIds, body.id];
+        if (this.state.runTelemetry.tierCrackedAtSec[body.id] === undefined) {
+          this.state.runTelemetry.tierCrackedAtSec[body.id] = Math.round(
+            this.state.runTelemetry.activePlaytimeSec,
+          );
+        }
         // Relics begin dropping from Tier 2+ cores so Tier 1 stays focused
         if (body.tier >= 2) {
           this.grantRelicDrop(body.tier);
@@ -998,6 +1198,11 @@ export class GameStore {
     if (body.isSandbox) return;
     if (!this.state.masteredBodyIds.includes(body.id)) {
       this.state.masteredBodyIds = [...this.state.masteredBodyIds, body.id];
+      if (this.state.runTelemetry.tierMasteredAtSec[body.id] === undefined) {
+        this.state.runTelemetry.tierMasteredAtSec[body.id] = Math.round(
+          this.state.runTelemetry.activePlaytimeSec,
+        );
+      }
       this.recomputeStats();
       this.pushToast(
         `100% STRIP-MINED — ${body.name.toUpperCase()}`,
@@ -1065,6 +1270,17 @@ export class GameStore {
       if (this.state[node.currency] < cost) break;
       this.state[node.currency] -= cost;
       this.state.skills = { ...this.state.skills, [nodeId]: cur + 1 };
+      const nowSec = Math.round(this.state.runTelemetry.activePlaytimeSec);
+      if (this.state.runTelemetry.firstUpgradeSec === null) {
+        this.state.runTelemetry.firstUpgradeSec = nowSec;
+      }
+      if (this.state.runTelemetry.firstSkillsBought.length < 15) {
+        this.state.runTelemetry.firstSkillsBought.push({
+          skillId: nodeId,
+          level: cur + 1,
+          atSec: nowSec,
+        });
+      }
       bought = true;
       if (!buyMax) break;
     }
@@ -1101,6 +1317,11 @@ export class GameStore {
       }
     }
 
+    const prevRunTelemetry = this.state.runTelemetry;
+    if (prevRunTelemetry.firstSupernovaSec === null) {
+      prevRunTelemetry.firstSupernovaSec = Math.round(prevRunTelemetry.activePlaytimeSec);
+    }
+
     this.state = {
       ...createDefaultSave(),
       astralEssence: this.state.astralEssence + gain,
@@ -1119,6 +1340,7 @@ export class GameStore {
       unlockedMilestoneIds: [...this.state.unlockedMilestoneIds],
       blackHoleCount: this.state.blackHoleCount,
       endlessSectorLevel: this.state.endlessSectorLevel,
+      runTelemetry: prevRunTelemetry,
       settings: { ...this.state.settings },
     };
     this.activeCustomBody = null;

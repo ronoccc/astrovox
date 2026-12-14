@@ -800,6 +800,7 @@ export class SceneManager {
 
     if (kind === 'swarm_frenzy') {
       if (!this.store.consumeOverdrive(costs[kind])) return false;
+      this.store.recordOverdriveUse('swarm_frenzy');
       this.store.setSwarmFrenzyRemaining(10);
       audioManager.playCoreShatter();
       this.store.pushToast(
@@ -814,6 +815,7 @@ export class SceneManager {
     const hit = this.currentHover ?? this.world.findSurfaceTarget(true);
     if (!hit) return false;
     if (!this.store.consumeOverdrive(costs[kind])) return false;
+    this.store.recordOverdriveUse(kind);
     this.mothership.triggerRecoil(0.75);
     this.addTrauma(0.55);
     this.triggerHitStop(0.055, -1.6);
@@ -849,6 +851,8 @@ export class SceneManager {
             res.broken.map((b) => b.material),
             true,
             false,
+            'overdrive',
+            'overdrive',
           );
         }
         if (res.coreShatteredNow) coreHitNow = true;
@@ -886,6 +890,8 @@ export class SceneManager {
           res.broken.map((b) => b.material),
           true,
           false,
+          'overdrive',
+          'overdrive',
         );
         this.emitScreenPopup(hit.point, `ANTIMATTER +${formatNumber(cred)}`, '#c084fc', true);
       }
@@ -1260,6 +1266,9 @@ export class SceneManager {
           const rCred = this.store.recordBrokenVoxels(
             ric.broken.map((b) => b.material),
             true,
+            true,
+            'clickCrit',
+            'clickCrit',
           );
           this.particles.spawnVoxelBurst(alt.x, alt.y, alt.z, 0x2dd4bf, 3, 1.2);
           this.emitScreenPopup(alt.point, `PRISM +${formatNumber(rCred)}`, '#2dd4bf', false);
@@ -1281,6 +1290,9 @@ export class SceneManager {
       const credits = this.store.recordBrokenVoxels(
         res.broken.map((b) => b.material),
         true,
+        true,
+        isCrit ? 'clickCrit' : 'manualBeam',
+        isCrit ? 'clickCrit' : 'manualBeam',
       );
 
       // Spawn instanced mini-voxel shatter debris + fiery impact sparks + magnetic ore nuggets
@@ -1327,6 +1339,7 @@ export class SceneManager {
         if (wpDist <= Math.max(2.4, radius + 1.35)) {
           const prevWp = this.weakpointPos.clone();
           this.weakpointChain++;
+          this.store.recordWeakpointHit(this.weakpointChain);
           const wpMult = 3.0 + Math.min(8, this.weakpointChain - 1) * 0.4;
           const wpRadius = Math.max(1.8, radius + 1.15);
           const wpRes = this.world.excavate(
@@ -1352,6 +1365,9 @@ export class SceneManager {
             const wpCred = this.store.recordBrokenVoxels(
               wpRes.broken.map((b) => b.material),
               true,
+              true,
+              isCrit ? 'clickCrit' : 'manualBeam',
+              'weakpoint',
             );
             this.emitScreenPopup(
               prevWp,
@@ -1441,6 +1457,9 @@ export class SceneManager {
           const bCred = this.store.recordBrokenVoxels(
             blast.broken.map((b) => b.material),
             true,
+            true,
+            'manualBeam',
+            'seismic',
           );
           this.emitScreenPopup(hit.point, `SEISMIC +${formatNumber(bCred)}`, '#c084fc', true);
         }
@@ -1802,6 +1821,9 @@ export class SceneManager {
             const vCred = this.store.recordBrokenVoxels(
               vRes.broken.map((b) => b.material),
               false,
+              true,
+              'drones',
+              'vortex',
             );
             this.particles.spawnVoxelBurst(target.x, target.y, target.z, 0x2dd4bf, 8, 1.5);
             this.emitScreenPopup(target.point, `VORTEX +${formatNumber(vCred)}`, '#2dd4bf', true);
@@ -1878,6 +1900,9 @@ export class SceneManager {
     if (this.bgTickAccum >= 1.0) {
       const stepSec = this.bgTickAccum;
       this.bgTickAccum = 0;
+      if (!this.modalOpen) {
+        this.store.recordActivePlaytime(stepSec);
+      }
       this.store.tickBackgroundSystems(stepSec);
 
       const st = this.store.getState();

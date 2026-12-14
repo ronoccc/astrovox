@@ -173,4 +173,31 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(afterCore2.overdrive).toBe(true);
     expect(afterCore2.relics).toBe(true);
   });
+
+  it('tracks run telemetry by source, pacing timestamps, and exports balance JSON', () => {
+    const store = new GameStore();
+    store.recordActivePlaytime(35);
+    store.recordBrokenVoxels(Array(15).fill(MaterialId.IronOre), true, true, 'manualBeam', 'manualBeam');
+    store.recordBrokenVoxels(Array(5).fill(MaterialId.CopperOre), true, true, 'clickCrit', 'clickCrit');
+    store.recordOverdriveUse('solar_lance');
+    store.recordWeakpointHit(3);
+    store.buySkill('genesis');
+    store.handleCoreShattered();
+
+    const rt = store.getState().runTelemetry;
+    expect(rt.activePlaytimeSec).toBe(35);
+    expect(rt.creditsBySource.manualBeam).toBeGreaterThan(0);
+    expect(rt.creditsBySource.clickCrit).toBeGreaterThan(0);
+    expect(rt.overdriveUses.solar_lance).toBe(1);
+    expect(rt.maxWeakpointChain).toBe(3);
+    expect(rt.firstSkillUnlockSec).toBe(35);
+    expect(rt.firstUpgradeSec).toBe(35);
+    expect(rt.tierCrackedAtSec['pebble-7']).toBe(35);
+    expect(rt.firstSkillsBought[0]).toEqual({ skillId: 'genesis', level: 1, atSec: 35 });
+
+    const parsed = JSON.parse(store.exportBalanceTelemetryJson());
+    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.runTelemetry.tierCrackedAtSec['pebble-7']).toBe(35);
+    expect(parsed.effectiveStats.beamDamage).toBeGreaterThan(2);
+  });
 });
