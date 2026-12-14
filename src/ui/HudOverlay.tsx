@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
   Bomb,
@@ -85,6 +85,27 @@ export const HudOverlay: React.FC<Props> = ({
   const showStarlight = state.starlight > 0 || state.unlockedBodyIds.includes('halley-x');
   const showAstral = unlocked.prestige;
   const charge = tel.overdriveCharge;
+
+  // Subtle currency pop overshoot on big payouts (Weakpoints, Volatiles, Core Cracks)
+  const prevCredRef = useRef(state.credits);
+  const prevShardRef = useRef(state.coreShards);
+  const [credPopKey, setCredPopKey] = useState(0);
+  const [shardPopKey, setShardPopKey] = useState(0);
+
+  useEffect(() => {
+    const prev = prevCredRef.current;
+    if (state.credits > prev && (state.credits - prev) / Math.max(1, prev) >= 0.04) {
+      setCredPopKey((k) => k + 1);
+    }
+    prevCredRef.current = state.credits;
+  }, [state.credits]);
+
+  useEffect(() => {
+    if (state.coreShards > prevShardRef.current) {
+      setShardPopKey((k) => k + 1);
+    }
+    prevShardRef.current = state.coreShards;
+  }, [state.coreShards]);
 
   return (
     <div className="hud-layer">
@@ -251,7 +272,9 @@ export const HudOverlay: React.FC<Props> = ({
             <span className="currency-dot" style={{ background: '#38bdf8', boxShadow: '0 0 8px #38bdf8' }} />
             <div>
               <span className="currency-label">Credits</span>
-              <span className="currency-value">{formatNumber(state.credits)}</span>
+              <span key={credPopKey} className={`currency-value ${credPopKey > 0 ? 'pop' : ''}`}>
+                {formatNumber(state.credits)}
+              </span>
             </div>
           </div>
 
@@ -260,7 +283,9 @@ export const HudOverlay: React.FC<Props> = ({
               <span className="currency-dot" style={{ background: '#ff3d8b', boxShadow: '0 0 8px #ff3d8b' }} />
               <div>
                 <span className="currency-label">Core Shards</span>
-                <span className="currency-value">{formatNumber(state.coreShards)}</span>
+                <span key={shardPopKey} className={`currency-value ${shardPopKey > 0 ? 'pop' : ''}`}>
+                  {formatNumber(state.coreShards)}
+                </span>
               </div>
             </div>
           )}

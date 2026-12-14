@@ -277,6 +277,24 @@ body,
   font-size: 15px;
   font-weight: 700;
   line-height: 1.1;
+  display: inline-block;
+}
+
+.currency-value.pop {
+  animation: currencyPop 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes currencyPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18);
+    color: #ffffff;
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 /* Center Telemetry (Core & Excavation Bars) */

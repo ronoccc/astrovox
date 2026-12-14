@@ -194,11 +194,12 @@ export class AudioManager {
       true,
     );
 
-    // 2. Soft low mineral thud (pure filtered sine drop — zero 8-bit buzz)
+    // 2. Soft low mineral thud (pure filtered sine drop — climbs subtly with chain combo!)
     const thud = ctx.createOscillator();
     const thudGain = ctx.createGain();
     thud.type = 'sine';
-    const thudBase = isCore ? 110 : 125 + Math.random() * 35;
+    const chainPitch = 1 + Math.min(7, this.comboStep) * 0.032;
+    const thudBase = (isCore ? 112 : 122 + Math.random() * 22) * chainPitch;
     thud.frequency.setValueAtTime(thudBase, now);
     thud.frequency.exponentialRampToValueAtTime(46, now + 0.075);
     thudGain.gain.setValueAtTime(isCore ? 0.22 : 0.12, now);
@@ -236,6 +237,75 @@ export class AudioManager {
         osc.stop(now + p.dur + 0.02);
       }
     }
+  }
+
+  /**
+   * Escalating pentatonic harmonic bell + seismic punch when popping a Tectonic Weakpoint.
+   */
+  playWeakpointHit(chain: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.dryBus || !this.wetBus) return;
+    const now = ctx.currentTime;
+
+    const idx = Math.min(CRYSTAL_SCALE_HZ.length - 1, Math.max(0, chain - 1));
+    const root = CRYSTAL_SCALE_HZ[idx] * 1.25;
+
+    // Punchy sub-thump
+    const sub = ctx.createOscillator();
+    const subG = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+    subG.gain.setValueAtTime(0.28, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    sub.connect(subG);
+    subG.connect(this.dryBus);
+    sub.start(now);
+    sub.stop(now + 0.18);
+
+    // Rising crystalline bell fifth
+    for (const [ratio, delay, amp] of [
+      [1.0, 0, 0.14],
+      [1.498, 0.035, 0.11],
+      [2.0, 0.07, 0.08],
+    ]) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(root * ratio, now + delay);
+      g.gain.setValueAtTime(0.001, now + delay);
+      g.gain.linearRampToValueAtTime(amp, now + delay + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + delay + 0.42);
+      osc.connect(g);
+      g.connect(this.dryBus);
+      g.connect(this.wetBus);
+      osc.start(now + delay);
+      osc.stop(now + delay + 0.45);
+    }
+  }
+
+  /**
+   * Volatile crystal / magma pocket cavern detonation.
+   */
+  playVolatileBlast(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.dryBus || !this.wetBus) return;
+    const now = ctx.currentTime;
+
+    this.playFilteredNoise(ctx, now, 0.28, 'lowpass', 1400, 120, 1.2, 0.34, true);
+
+    const boom = ctx.createOscillator();
+    const g = ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(115, now);
+    boom.frequency.exponentialRampToValueAtTime(30, now + 0.32);
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    boom.connect(g);
+    g.connect(this.dryBus);
+    g.connect(this.wetBus);
+    boom.start(now);
+    boom.stop(now + 0.36);
   }
 
   /** Deep cinematic seismic punch (pure sub-bass drop + filtered blast debris) */

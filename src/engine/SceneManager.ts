@@ -71,6 +71,23 @@ export class SceneManager {
   private readonly reticleMesh: THREE.LineSegments;
   private readonly damageScorchMesh: THREE.Mesh;
 
+  // On-planet Tectonic Weakpoint & Volatile Pocket mechanics
+  private readonly weakpointGroup = new THREE.Group();
+  private readonly weakpointRing: THREE.LineSegments;
+  private readonly weakpointCore: THREE.Mesh;
+  private weakpointPos: THREE.Vector3 | null = null;
+  private weakpointLife = 0;
+  private weakpointSpawnCooldown = 4.0;
+  private weakpointChain = 0;
+  private volatileCooldown = 0;
+
+  // Game-feel Juice: Trauma² shake, Micro Hit-Stop, FOV punch, Planet Warp-In bounce
+  private hitStopRemaining = 0;
+  private shakeTime = 0;
+  private fovPunch = 0;
+  private planetSpawnElapsed = 1;
+  private coreExposurePulse = 0;
+
   // Dynamic Cosmic Events (Solar Flare & Golden Meteor Shower)
   private nextEventCooldown = 48;
   private activeEventTimer = 0;
@@ -290,6 +307,32 @@ export class SceneManager {
     );
     this.damageScorchMesh.visible = false;
     this.scene.add(this.damageScorchMesh);
+
+    // Tectonic Weakpoint marker (glowing rotating octahedron wireframe + HDR gold-violet core)
+    const wpEdges = new THREE.EdgesGeometry(new THREE.OctahedronGeometry(1.15, 0));
+    this.weakpointRing = new THREE.LineSegments(
+      wpEdges,
+      new THREE.LineBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.95,
+        toneMapped: false,
+      }),
+    );
+    this.weakpointCore = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.55, 0),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xff52b8).multiplyScalar(1.5),
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.weakpointGroup.add(this.weakpointRing, this.weakpointCore);
+    this.weakpointGroup.visible = false;
+    this.scene.add(this.weakpointGroup);
 
     // Load initial celestial body
     this.loadCelestialBody(this.store.getCurrentBody());
@@ -620,7 +663,60 @@ export class SceneManager {
     this.minDistance = Math.max(4.5, body.radius * 0.42);
     this.maxDistance = Math.max(45, this.world.boundRadius * 4.2);
     this.targetDistance = this.getFramingDistance(body.radius);
+
+    // Reset warp-in bounce & weakpoint state for the new celestial body
+    this.planetSpawnElapsed = 0;
+    this.world.group.scale.setScalar(0.02);
+    this.weakpointPos = null;
+    this.weakpointGroup.visible = false;
+    this.weakpointSpawnCooldown = 3.2;
+    this.weakpointChain = 0;
+    this.coreExposurePulse = 0;
     this.syncTelemetry();
+  }
+
+  private addTrauma(amount: number): void {
+    this.shakeIntensity = Math.min(1.0, this.shakeIntensity + amount);
+  }
+
+  private triggerHitStop(durationSec: number, fovBoost = 0): void {
+    // Only extend if stronger than current hit-stop; never stack indefinitely
+    if (durationSec > this.hitStopRemaining) {
+      this.hitStopRemaining = durationSec;
+    }
+    if (fovBoost > this.fovPunch) {
+      this.fovPunch = fovBoost;
+    }
+  }
+
+  private spawnWeakpoint(nearPos?: THREE.Vector3): void {
+    if (this.implosionActive || this.world.remainingVoxels <= 0) return;
+    let bestHit: VoxelHit | null = null;
+    let bestScore = Infinity;
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const candidate = this.world.findSurfaceTarget(true);
+      if (!candidate) continue;
+      if (!nearPos) {
+        bestHit = candidate;
+        break;
+      }
+      const dist = candidate.point.distanceTo(nearPos);
+      // Prefer a nearby but distinct voxel (3..14 vox away) to encourage rhythmic chaining!
+      const score = Math.abs(dist - 6.5);
+      if (dist > 2.2 && score < bestScore) {
+        bestScore = score;
+        bestHit = candidate;
+      }
+    }
+
+    if (bestHit) {
+      this.weakpointPos = new THREE.Vector3(bestHit.x + 0.5, bestHit.y + 0.5, bestHit.z + 0.5);
+      this.weakpointGroup.position.copy(this.weakpointPos);
+      this.weakpointGroup.visible = true;
+      this.weakpointLife = 13.5;
+      this.particles.spawnShockwave(this.weakpointPos, bestHit.normal, 0xfde047, 2.6);
+    }
   }
 
   private getFramingDistance(radius: number): number {
@@ -688,6 +784,9 @@ export class SceneManager {
 
     const hit = this.currentHover ?? this.world.findSurfaceTarget(true);
     if (!hit) return false;
+    this.mothership.triggerRecoil(0.75);
+    this.addTrauma(0.55);
+    this.triggerHitStop(0.055, -1.6);
 
     if (kind === 'solar_lance') {
       // Bore a deep focused plasma trench without cheesing straight through giant planetary cores in one shot
@@ -843,7 +942,8 @@ export class SceneManager {
 
       if (!this.implosionSnapped && t >= 1.8) {
         this.implosionSnapped = true;
-        this.shakeIntensity = 1.35;
+        this.addTrauma(0.95);
+        this.triggerHitStop(0.11, -3.2);
         const origin = new THREE.Vector3(0, 0, 0);
         const camDir = this.camera.position.clone().normalize();
         this.particles.spawnShockwave(origin, camDir, 0xc084fc, body.radius * 2.4);
@@ -1111,7 +1211,8 @@ export class SceneManager {
     });
 
     if (isCrit) {
-      this.shakeIntensity = Math.min(0.65, this.shakeIntensity + 0.25);
+      this.addTrauma(0.24);
+      this.mothership.triggerRecoil(0.45);
       this.particles.spawnShockwave(hit.point, hit.normal, 0x38bdf8, Math.max(2.2, radius * 1.45));
       audioManager.playCritBurst();
 
@@ -1162,6 +1263,14 @@ export class SceneManager {
 
       const primaryGroup = MATERIALS[res.broken[0].material].shaderGroup;
       audioManager.playVoxelPop(hasRare, res.hitCore, primaryGroup);
+      this.mothership.triggerCollectorPulse();
+
+      // Track proximity to core for Core Exposure Escalation lighting!
+      const hitDistToCenter = Math.hypot(hit.x, hit.y, hit.z);
+      if (hitDistToCenter < body.coreRadius * 2.4) {
+        this.coreExposurePulse = Math.min(1.0, this.coreExposurePulse + 0.25);
+      }
+
       const label = isEcho
         ? `ECHO +${formatNumber(credits)}`
         : isCrit
@@ -1173,6 +1282,105 @@ export class SceneManager {
         res.hitCore ? '#ff3d8b' : isEcho ? '#2dd4bf' : isCrit ? '#fde047' : hasRare ? '#38f9b5' : '#e2e8f0',
         isCrit || isEcho,
       );
+
+      // 1. TECTONIC WEAKPOINT HIT & CHAIN!
+      if (this.weakpointPos) {
+        const wpDist = hit.point.distanceTo(this.weakpointPos);
+        if (wpDist <= Math.max(2.4, radius + 1.35)) {
+          const prevWp = this.weakpointPos.clone();
+          this.weakpointChain++;
+          const wpMult = 3.0 + Math.min(8, this.weakpointChain - 1) * 0.4;
+          const wpRadius = Math.max(1.8, radius + 1.15);
+          const wpRes = this.world.excavate(
+            Math.floor(prevWp.x),
+            Math.floor(prevWp.y),
+            Math.floor(prevWp.z),
+            wpRadius,
+            dmg * wpMult,
+            {
+              coreDamageMult: stats.coreDamageMultiplier,
+              hardnessPenetration: stats.hardnessPenetration,
+            },
+          );
+          this.addTrauma(0.42);
+          this.triggerHitStop(0.048, -1.2);
+          this.mothership.triggerRecoil(0.6);
+          audioManager.playWeakpointHit(this.weakpointChain);
+          this.particles.spawnShockwave(prevWp, hit.normal, 0xfde047, wpRadius * 2.2);
+          this.particles.spawnSparks(prevWp, 20, 0xfde047);
+          this.store.telemetry.overdriveCharge = Math.min(100, this.store.telemetry.overdriveCharge + 14);
+
+          if (wpRes.broken.length > 0) {
+            const wpCred = this.store.recordBrokenVoxels(
+              wpRes.broken.map((b) => b.material),
+              true,
+            );
+            this.emitScreenPopup(
+              prevWp,
+              `WEAKPOINT ×${this.weakpointChain} +${formatNumber(wpCred)}`,
+              '#fde047',
+              true,
+            );
+          } else {
+            this.emitScreenPopup(prevWp, `WEAKPOINT ×${this.weakpointChain}!`, '#fde047', true);
+          }
+          if (wpRes.coreShatteredNow) this.onCoreShatteredFX();
+          if (wpRes.bodyCompletedNow) this.onBodyFinished();
+
+          // Immediately chain to a nearby surface voxel!
+          this.weakpointPos = null;
+          this.weakpointGroup.visible = false;
+          this.spawnWeakpoint(prevWp);
+        }
+      }
+
+      // 2. VOLATILE CRYSTAL / MAGMA POCKET DETONATION!
+      if (this.volatileCooldown <= 0) {
+        const volatileVoxel = res.broken.find(
+          (b) =>
+            b.material === MaterialId.MagmaRock ||
+            b.material === MaterialId.SolarPlasma ||
+            b.material === MaterialId.AmethystOre ||
+            b.material === MaterialId.DiamondOre ||
+            b.material === MaterialId.ExoticQuartz ||
+            b.material === MaterialId.Solarite,
+        );
+        if (volatileVoxel && Math.random() < 0.11) {
+          this.volatileCooldown = 1.6;
+          const vRad = Math.min(4.2, Math.max(2.6, radius + 1.2));
+          const vPos = new THREE.Vector3(
+            volatileVoxel.x + 0.5,
+            volatileVoxel.y + 0.5,
+            volatileVoxel.z + 0.5,
+          );
+          const vColor = MATERIALS[volatileVoxel.material].color;
+          const vBlast = this.world.excavate(
+            volatileVoxel.x,
+            volatileVoxel.y,
+            volatileVoxel.z,
+            vRad,
+            dmg * 2.4,
+            {
+              coreDamageMult: stats.coreDamageMultiplier,
+              hardnessPenetration: stats.hardnessPenetration,
+            },
+          );
+          this.addTrauma(0.45);
+          this.triggerHitStop(0.045, -1.0);
+          audioManager.playVolatileBlast();
+          this.particles.spawnShockwave(vPos, hit.normal, vColor, vRad * 2.1);
+          this.particles.spawnVoxelBurst(volatileVoxel.x, volatileVoxel.y, volatileVoxel.z, vColor, 14, 1.8);
+          if (vBlast.broken.length > 0) {
+            const vbCred = this.store.recordBrokenVoxels(
+              vBlast.broken.map((b) => b.material),
+              true,
+            );
+            this.emitScreenPopup(vPos, `VOLATILE +${formatNumber(vbCred)}`, '#ff7b29', true);
+          }
+          if (vBlast.coreShatteredNow) this.onCoreShatteredFX();
+          if (vBlast.bodyCompletedNow) this.onBodyFinished();
+        }
+      }
 
       // Seismic Detonator every 20th manual voxel broken
       if (stats.seismicUnlocked && this.manualBreakCounter >= 20) {
@@ -1189,7 +1397,8 @@ export class SceneManager {
           },
         );
         this.particles.spawnShockwave(hit.point, hit.normal, 0xc084fc, stats.seismicRadius * 1.6);
-        this.shakeIntensity = Math.min(0.8, this.shakeIntensity + 0.32);
+        this.addTrauma(0.38);
+        this.triggerHitStop(0.04, -0.8);
         if (blast.broken.length > 0) {
           const bCred = this.store.recordBrokenVoxels(
             blast.broken.map((b) => b.material),
@@ -1210,7 +1419,9 @@ export class SceneManager {
   private onCoreShatteredFX(): void {
     const body = this.store.getCurrentBody();
     audioManager.playCoreShatter();
-    this.shakeIntensity = 1.1;
+    this.addTrauma(0.92);
+    this.triggerHitStop(0.11, -2.8);
+    this.mothership.triggerRecoil(0.9);
     this.particles.spawnShockwave(
       new THREE.Vector3(0, 0, 0),
       new THREE.Vector3(0, 1, 0),
@@ -1407,11 +1618,27 @@ export class SceneManager {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const realDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
 
+    // Micro Hit-Stop: briefly dilate simulation dt while keeping camera shake & input crisp
+    if (this.hitStopRemaining > 0) {
+      this.hitStopRemaining = Math.max(0, this.hitStopRemaining - realDt);
+    }
+    const dt = this.hitStopRemaining > 0 ? realDt * 0.06 : realDt;
+
+    // Planet Warp-In eased backOut bounce when a fresh celestial body spawns
+    if (!this.implosionActive && this.planetSpawnElapsed < 0.55) {
+      this.planetSpawnElapsed = Math.min(0.55, this.planetSpawnElapsed + realDt);
+      const t = this.planetSpawnElapsed / 0.55;
+      const c1 = 1.45;
+      const c3 = c1 + 1;
+      const eased = 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+      this.world.group.scale.setScalar(Math.max(0.02, eased));
+    }
+
     // Keyboard orbit & zoom
-    const orbitSpd = 1.65 * dt;
+    const orbitSpd = 1.65 * realDt;
     if (this.keysPressed.has('a') || this.keysPressed.has('arrowleft')) this.targetTheta -= orbitSpd;
     if (this.keysPressed.has('d') || this.keysPressed.has('arrowright')) this.targetTheta += orbitSpd;
     if (this.keysPressed.has('w') || this.keysPressed.has('arrowup')) {
@@ -1421,21 +1648,31 @@ export class SceneManager {
       this.targetPhi = Math.min(Math.PI - 0.12, this.targetPhi + orbitSpd);
     }
     if (this.keysPressed.has('q')) {
-      this.targetDistance = Math.min(this.maxDistance, this.targetDistance * (1 + 1.1 * dt));
+      this.targetDistance = Math.min(this.maxDistance, this.targetDistance * (1 + 1.1 * realDt));
     }
     if (this.keysPressed.has('e')) {
-      this.targetDistance = Math.max(this.minDistance, this.targetDistance * (1 - 1.1 * dt));
+      this.targetDistance = Math.max(this.minDistance, this.targetDistance * (1 - 1.1 * realDt));
     }
 
     if (this.autoRotate && !this.isOrbitDragging && !this.isMiningHeld) {
       this.targetTheta += 0.08 * dt;
     }
 
-    // Smooth camera interpolation
-    const damp = 1 - Math.exp(-10 * dt);
+    // Smooth camera interpolation + FOV impact punch recovery
+    const damp = 1 - Math.exp(-10 * realDt);
     this.theta += (this.targetTheta - this.theta) * damp;
     this.phi += (this.targetPhi - this.phi) * damp;
     this.distance += (this.targetDistance - this.distance) * damp;
+
+    if (Math.abs(this.fovPunch) > 0.02) {
+      this.fovPunch *= Math.exp(-8.5 * realDt);
+      this.camera.fov = 48 + this.fovPunch;
+      this.camera.updateProjectionMatrix();
+    } else if (this.camera.fov !== 48) {
+      this.fovPunch = 0;
+      this.camera.fov = 48;
+      this.camera.updateProjectionMatrix();
+    }
 
     const sinPhi = Math.sin(this.phi);
     this.camera.position.set(
@@ -1444,24 +1681,61 @@ export class SceneManager {
       this.distance * sinPhi * Math.cos(this.theta),
     );
 
-    if (this.shakeIntensity > 0.005) {
-      const s = this.shakeIntensity * (this.distance * 0.015);
-      this.camera.position.x += (Math.random() - 0.5) * s;
-      this.camera.position.y += (Math.random() - 0.5) * s;
-      this.camera.position.z += (Math.random() - 0.5) * s;
-      this.shakeIntensity *= Math.pow(0.015, dt);
+    // Trauma² smooth summed-sine camera shake (decays in real time, respects Settings shakeStrength)
+    const shakePref = this.store.getState().settings.shakeStrength ?? 0.85;
+    if (this.shakeIntensity > 0.002) {
+      this.shakeTime += realDt * 34.0;
+      const shakeMag = this.shakeIntensity * this.shakeIntensity * shakePref * (this.distance * 0.024);
+      this.camera.position.x += shakeMag * Math.sin(this.shakeTime * 1.73);
+      this.camera.position.y += shakeMag * Math.sin(this.shakeTime * 2.31);
+      this.camera.position.z += shakeMag * Math.sin(this.shakeTime * 1.27);
+      this.shakeIntensity = Math.max(0, this.shakeIntensity - 1.55 * realDt);
     }
 
     this.camera.lookAt(0, 0, 0);
 
-    // Subtle pulsing core light & inner core glow halo
-    const heartPulse = Math.sin(now * 0.005);
-    this.coreLight.intensity = 5.5 + heartPulse * 1.4;
+    // Core Exposure Escalation: faster, brighter heartbeat as you dig closer to the core
     const body = this.store.getCurrentBody();
+    const coreRatio =
+      this.world.totalInitialCoreVoxels > 0
+        ? 1 - this.world.remainingCoreVoxels / this.world.totalInitialCoreVoxels
+        : 0;
+    this.coreExposurePulse = Math.max(0, this.coreExposurePulse - dt * 0.35);
+    const urgency = Math.min(1, coreRatio * 0.8 + this.coreExposurePulse * 0.6);
+    const heartPulse = Math.sin(now * (0.005 + urgency * 0.009));
+    this.coreLight.intensity = 5.5 + urgency * 5.5 + heartPulse * (1.4 + urgency * 1.8);
     const coreAlive = !this.world.coreShattered;
     this.coreGlowSprite.visible = coreAlive;
     if (coreAlive) {
-      this.coreGlowSprite.scale.setScalar(body.coreRadius * (3.4 + heartPulse * 0.45));
+      this.coreGlowSprite.scale.setScalar(body.coreRadius * (3.4 + urgency * 1.2 + heartPulse * 0.5));
+    }
+
+    // Update Tectonic Weakpoint & Volatile Cooldown
+    if (this.volatileCooldown > 0) this.volatileCooldown = Math.max(0, this.volatileCooldown - dt);
+    if (this.weakpointPos && this.weakpointGroup.visible) {
+      this.weakpointLife -= dt;
+      const wpScale = Math.max(1.0, Math.min(2.8, this.distance * 0.042));
+      const wpPulse = 1 + Math.sin(now * 0.011) * 0.16;
+      this.weakpointGroup.scale.setScalar(wpScale * wpPulse);
+      this.weakpointRing.rotation.y += dt * 2.4;
+      this.weakpointRing.rotation.x += dt * 1.5;
+      this.weakpointCore.rotation.y -= dt * 3.2;
+
+      const wx = Math.floor(this.weakpointPos.x);
+      const wy = Math.floor(this.weakpointPos.y);
+      const wz = Math.floor(this.weakpointPos.z);
+      if (this.weakpointLife <= 0 || this.world.getVoxel(wx, wy, wz) === MaterialId.Air) {
+        this.weakpointPos = null;
+        this.weakpointGroup.visible = false;
+        this.weakpointChain = 0;
+        this.weakpointSpawnCooldown = 6.5;
+      }
+    } else if (!this.implosionActive && this.world.remainingVoxels > 0) {
+      this.weakpointSpawnCooldown -= dt;
+      if (this.weakpointSpawnCooldown <= 0) {
+        this.spawnWeakpoint();
+        this.weakpointSpawnCooldown = 8.0;
+      }
     }
 
     // Quantum Gravitational Vortex periodic orbital collapse
@@ -1556,8 +1830,8 @@ export class SceneManager {
       this.damageScorchMesh.visible = false;
     }
 
-    // Update orbiting Voxel Mothership & Dynamic Cosmic Events
-    this.mothership.update(dt, body.radius, this.camera.position);
+    // Update orbiting Voxel Mothership (with combo heat glow) & Dynamic Cosmic Events
+    this.mothership.update(dt, body.radius, this.camera.position, this.store.telemetry.comboHeat);
     this.updateCosmicEvents(dt, body);
 
     // 1-second Background Progression Tick (Multi-Planet Fleets, Research Lab, Auto-Smelt, Auto-Buy, Auto-Overdrive)

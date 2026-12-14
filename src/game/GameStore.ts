@@ -21,6 +21,7 @@ import { MATERIALS, MaterialId } from '../engine/VoxelConstants';
 export interface GameSettings {
   bloomStrength: number;
   audioVolume: number;
+  shakeStrength: number;
   showPerfHud: boolean;
   enableShadows: boolean;
   enableAO: boolean;
@@ -156,6 +157,7 @@ function createDefaultSave(): SaveState {
     settings: {
       bloomStrength: 0.48,
       audioVolume: 0.35,
+      shakeStrength: 0.85,
       showPerfHud: false,
       enableShadows: true,
       enableAO: true,
@@ -294,6 +296,7 @@ export class GameStore {
         settings: {
           bloomStrength: parsed.settings?.bloomStrength ?? 0.48,
           audioVolume: parsed.settings?.audioVolume ?? 0.35,
+          shakeStrength: parsed.settings?.shakeStrength ?? 0.85,
           showPerfHud: parsed.settings?.showPerfHud ?? false,
           enableShadows: parsed.settings?.enableShadows ?? true,
           enableAO: parsed.settings?.enableAO ?? true,

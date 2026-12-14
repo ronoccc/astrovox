@@ -75,6 +75,21 @@ export const SettingsModal: React.FC<Props> = ({ store, onClose }) => {
             />
           </label>
 
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)' }}>
+              <span>Camera Shake Strength</span>
+              <span>{Math.round((settings.shakeStrength ?? 0.85) * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={settings.shakeStrength ?? 0.85}
+              onChange={(e) => store.updateSettings({ shakeStrength: Number(e.target.value) })}
+            />
+          </label>
+
           <label
             style={{
               display: 'flex',
