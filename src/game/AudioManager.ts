@@ -19,13 +19,7 @@ export class AudioManager {
   private wetBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
-  // Continuous mining beam hum nodes
-  private beamGain: GainNode | null = null;
-  private beamActive = false;
-
-  // Subtle deep-space ambient pad
-  private ambienceStarted = false;
-
+  // Continuous mining beam hum removed for clean, silent idle atmosphere
   private muted = false;
   private volume = 0.4;
   private comboStep = 0;
@@ -43,9 +37,6 @@ export class AudioManager {
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
-    }
-    if (!this.ambienceStarted && this.ctx.state === 'running') {
-      this.startSpaceAmbience(this.ctx);
     }
     return this.ctx;
   }
@@ -105,65 +96,6 @@ export class AudioManager {
       b2 = 0.95 * b2 + white * 0.048;
       nd[i] = (b0 + b1 + b2 + white * 0.18) * 1.6;
     }
-
-    // Smooth plasma mining beam hum (always running silently, ramped up when holding LMB)
-    const beamOsc1 = ctx.createOscillator();
-    const beamOsc2 = ctx.createOscillator();
-    beamOsc1.type = 'sine';
-    beamOsc2.type = 'triangle';
-    beamOsc1.frequency.value = 72;
-    beamOsc2.frequency.value = 108.5;
-
-    const beamFilter = ctx.createBiquadFilter();
-    beamFilter.type = 'lowpass';
-    beamFilter.frequency.value = 260;
-
-    this.beamGain = ctx.createGain();
-    this.beamGain.gain.value = 0.0001;
-
-    beamOsc1.connect(beamFilter);
-    beamOsc2.connect(beamFilter);
-    beamFilter.connect(this.beamGain);
-    this.beamGain.connect(this.dryBus);
-    this.beamGain.connect(this.wetBus);
-    beamOsc1.start();
-    beamOsc2.start();
-  }
-
-  private startSpaceAmbience(ctx: AudioContext): void {
-    if (this.ambienceStarted || !this.wetBus || !this.dryBus) return;
-    this.ambienceStarted = true;
-
-    // Whisper-quiet warm cosmic pad (A1 + E2 + B2) through slow-sweeping lowpass
-    const freqs = [55.0, 82.41, 123.47];
-    const padFilter = ctx.createBiquadFilter();
-    padFilter.type = 'lowpass';
-    padFilter.frequency.value = 180;
-    padFilter.Q.value = 1.2;
-
-    const lfo = ctx.createOscillator();
-    const lfoGain = ctx.createGain();
-    lfo.frequency.value = 0.07;
-    lfoGain.gain.value = 75;
-    lfo.connect(lfoGain);
-    lfoGain.connect(padFilter.frequency);
-    lfo.start();
-
-    const padGain = ctx.createGain();
-    padGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    padGain.gain.linearRampToValueAtTime(0.055, ctx.currentTime + 3.5);
-
-    for (const f of freqs) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = f;
-      osc.connect(padFilter);
-      osc.start();
-    }
-
-    padFilter.connect(padGain);
-    padGain.connect(this.wetBus);
-    padGain.connect(this.dryBus);
   }
 
   setMuted(muted: boolean): void {
@@ -184,12 +116,8 @@ export class AudioManager {
     }
   }
 
-  setBeamActive(active: boolean): void {
-    if (this.beamActive === active) return;
-    this.beamActive = active;
-    if (!this.beamGain || !this.ctx) return;
-    const target = active && !this.muted ? 0.14 : 0.0001;
-    this.beamGain.gain.setTargetAtTime(target, this.ctx.currentTime, active ? 0.08 : 0.12);
+  setBeamActive(_active: boolean): void {
+    // No-op: continuous hum removed
   }
 
   private playFilteredNoise(
