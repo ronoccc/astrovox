@@ -91,7 +91,7 @@ export const HudOverlay: React.FC<Props> = ({
       {/* Top Row */}
       <div className="hud-top">
         {/* Left Column: Brand + Optional Perf Telemetry */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="hud-left-col">
           <div className="glass-panel hud-brand-card">
             <div className="brand-row">
               <span className="brand-title">ASTROVOX</span>
@@ -106,7 +106,7 @@ export const HudOverlay: React.FC<Props> = ({
             <div className="body-name">{body.name}</div>
             <div className="body-class">{body.classification}</div>
             {body.traits && body.traits.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+              <div className="hud-body-traits">
                 {body.traits.map((t) => (
                   <span
                     key={t}
@@ -288,12 +288,12 @@ export const HudOverlay: React.FC<Props> = ({
       </div>
 
       {/* Bottom Area: Overdrive Bar + Main Dock */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="hud-bottom-stack">
         {/* Overdrive Super-Weapon Strip (revealed once Overdrive unlocks) */}
         {unlocked.overdrive && (
           <div style={{ display: 'flex', justifyContent: 'center' }}>
             <div className="glass-panel overdrive-bar">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 148 }}>
+              <div className="overdrive-meter">
                 <Zap size={14} color="#fde047" />
                 <div style={{ flex: 1 }}>
                   <div className="bar-header" style={{ fontSize: 10 }}>
@@ -318,7 +318,7 @@ export const HudOverlay: React.FC<Props> = ({
                 onClick={() => onTriggerSuperWeapon('solar_lance')}
                 title="Pierce straight through the planet (50% Overdrive • Key 1)"
               >
-                <Zap size={13} /> Solar Lance [1]
+                <Zap size={13} /> Solar Lance <span className="overdrive-key-hint">[1]</span>
               </button>
               <button
                 className={`overdrive-btn ${charge >= 75 ? 'ready' : ''}`}
@@ -326,7 +326,7 @@ export const HudOverlay: React.FC<Props> = ({
                 onClick={() => onTriggerSuperWeapon('antimatter_bomb')}
                 title="Detonate massive antimatter crater (75% Overdrive • Key 2)"
               >
-                <Bomb size={13} /> Antimatter [2]
+                <Bomb size={13} /> Antimatter <span className="overdrive-key-hint">[2]</span>
               </button>
               <button
                 className={`overdrive-btn ${charge >= 100 ? 'ready' : ''}`}
@@ -334,7 +334,7 @@ export const HudOverlay: React.FC<Props> = ({
                 onClick={() => onTriggerSuperWeapon('swarm_frenzy')}
                 title="3x Drone Fire Rate & 2x Drone Damage for 10s (100% Overdrive • Key 3)"
               >
-                <Flame size={13} /> Frenzy [3]
+                <Flame size={13} /> Frenzy <span className="overdrive-key-hint">[3]</span>
               </button>
             </div>
           </div>

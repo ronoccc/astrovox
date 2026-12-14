@@ -42,6 +42,8 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
   const [zoom, setZoom] = useState(0.72);
   const [selectedId, setSelectedId] = useState<string>('genesis');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{ startDist: number; startZoom: number }>({ startDist: 0, startZoom: 0.72 });
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -72,6 +74,18 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('[data-node-btn="true"]')) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointersRef.current.size >= 2) {
+      dragRef.current.active = false;
+      const pts = Array.from(pointersRef.current.values());
+      pinchRef.current = {
+        startDist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+        startZoom: zoom,
+      };
+      return;
+    }
+
     dragRef.current = {
       active: true,
       startX: e.clientX,
@@ -82,6 +96,20 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
+    if (pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (pointersRef.current.size >= 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchRef.current.startDist > 8 && dist > 8) {
+        const nextZoom = pinchRef.current.startZoom * (dist / pinchRef.current.startDist);
+        setZoom(Math.max(0.42, Math.min(1.65, nextZoom)));
+      }
+      return;
+    }
+
     if (!dragRef.current.active) return;
     setPan({
       x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
@@ -89,8 +117,14 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
     });
   };
 
-  const handlePointerUp = () => {
-    dragRef.current.active = false;
+  const handlePointerUp = (e: React.PointerEvent) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) {
+      pinchRef.current.startDist = 0;
+    }
+    if (pointersRef.current.size === 0) {
+      dragRef.current.active = false;
+    }
   };
 
   const handleWheel = (e: React.WheelEvent) => {
@@ -117,8 +151,8 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
           <div className="modal-title">
             <Sparkles size={19} color="#38bdf8" />
             <span>Constellation Skill Tree</span>
-            <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 400 }}>
-              Drag to pan • Scroll to zoom • Click a glowing star to upgrade
+            <span className="modal-subtitle">
+              Drag to pan • Scroll or pinch to zoom • Tap a star to inspect or upgrade
             </span>
           </div>
           <button className="icon-btn" onClick={onClose} title="Close">
@@ -133,6 +167,7 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
             onPointerLeave={handlePointerUp}
             onWheel={handleWheel}
           >
@@ -195,7 +230,13 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
               </button>
             </div>
 
-            <svg width="100%" height="100%" style={{ display: 'block' }}>
+            <svg
+              width="100%"
+              height="100%"
+              viewBox="-480 -380 960 760"
+              preserveAspectRatio="xMidYMid meet"
+              style={{ display: 'block' }}
+            >
               <defs>
                 <filter id="nodeGlow" x="-40%" y="-40%" width="180%" height="180%">
                   <feGaussianBlur stdDeviation="4" result="blur" />
@@ -206,11 +247,8 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
                 </filter>
               </defs>
 
-              <g
-                transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}
-                style={{ transformOrigin: '50% 50%' }}
-              >
-                <g transform="translate(480, 380)">
+              <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+                <g>
                   {/* Subtle concentric orbital rings */}
                   {[140, 290, 440, 580].map((r) => (
                     <circle
@@ -269,8 +307,13 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
                         onMouseLeave={() => setHoveredId(null)}
                         onClick={(e) => {
                           e.stopPropagation();
+                          const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+                          const wasSelected = selectedId === node.id;
                           setSelectedId(node.id);
-                          if (affordable) handleBuy(node.id, e.shiftKey);
+                          // On touch devices, first tap selects & inspects; second tap (or Upgrade button) purchases
+                          if (affordable && (!isCoarse || wasSelected)) {
+                            handleBuy(node.id, e.shiftKey);
+                          }
                         }}
                       >
                         {affordable && (

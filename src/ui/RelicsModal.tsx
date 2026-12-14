@@ -38,7 +38,7 @@ export const RelicsModal: React.FC<Props> = ({ store, onClose }) => {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: `repeat(${maxSlots}, minmax(0, 1fr))`,
+              gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
               gap: 12,
             }}
           >

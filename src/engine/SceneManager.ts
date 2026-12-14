@@ -94,6 +94,12 @@ export class SceneManager {
   private isOrbitDragging = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private activePointers = new Map<number, { x: number; y: number }>();
+  private activeMiningPointerId: number | null = null;
+  private pinchStartDist = 0;
+  private pinchStartTargetDist = 0;
+  private pinchPrevMidX = 0;
+  private pinchPrevMidY = 0;
   private keysPressed = new Set<string>();
   private beamTickAccumulator = 0;
   private critCooldown = 0;
@@ -129,11 +135,14 @@ export class SceneManager {
     const h = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(48, w / h, 0.25, 3400);
 
+    const isMobile =
+      window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 900;
+
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isMobile,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -157,7 +166,7 @@ export class SceneManager {
       distanceExponent: 1.4,
       thickness: 1.5,
       scale: 1.1,
-      samples: 12,
+      samples: isMobile ? 6 : 12,
     });
     this.gtaoPass.updatePdMaterial({
       lumaPhi: 10,
@@ -166,7 +175,7 @@ export class SceneManager {
       radius: 8,
       radiusExponent: 2,
       rings: 2,
-      samples: 12,
+      samples: isMobile ? 6 : 12,
     });
     this.composer.addPass(this.gtaoPass);
 
@@ -181,7 +190,8 @@ export class SceneManager {
     this.keyLight = new THREE.DirectionalLight(0xfff5e4, 1.55);
     this.keyLight.position.set(80, 120, 90);
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(2048, 2048);
+    const shadowSize = isMobile ? 1024 : 2048;
+    this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.04;
     this.scene.add(this.keyLight);
@@ -608,9 +618,17 @@ export class SceneManager {
 
     // Smooth camera framing proportional to exact voxel radius (keeping 1x1x1 base unit constant!)
     this.minDistance = Math.max(4.5, body.radius * 0.42);
-    this.maxDistance = Math.max(45, this.world.boundRadius * 3.8);
-    this.targetDistance = Math.max(15, body.radius * 2.95);
+    this.maxDistance = Math.max(45, this.world.boundRadius * 4.2);
+    this.targetDistance = this.getFramingDistance(body.radius);
     this.syncTelemetry();
+  }
+
+  private getFramingDistance(radius: number): number {
+    const base = Math.max(15, radius * 2.95);
+    // Pull back gently on portrait mobile viewports so the planet fits comfortably between HUD bars
+    const portraitBoost =
+      this.camera.aspect < 1 ? Math.min(1.85, 1.06 / Math.max(0.46, this.camera.aspect)) : 1;
+    return base * portraitBoost;
   }
 
   private syncDroneFleet(): void {
@@ -634,7 +652,7 @@ export class SceneManager {
     const body = this.store.getCurrentBody();
     this.targetTheta = 0.65;
     this.targetPhi = 1.12;
-    this.targetDistance = Math.max(15, body.radius * 2.95);
+    this.targetDistance = this.getFramingDistance(body.radius);
   }
 
   triggerXRayPulse(): boolean {
@@ -861,6 +879,7 @@ export class SceneManager {
     dom.addEventListener('pointerdown', this.handlePointerDown);
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerUp);
     dom.addEventListener('wheel', this.handleWheel, { passive: false });
     dom.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('keydown', this.handleKeyDown);
@@ -882,6 +901,45 @@ export class SceneManager {
     this.updatePointerNdc(e.clientX, e.clientY);
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
+
+    if (e.pointerType === 'touch') {
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      // 2+ fingers: cancel mining and begin smooth pinch-zoom + 2-finger orbit
+      if (this.activePointers.size >= 2) {
+        this.isMiningHeld = false;
+        this.isOrbitDragging = false;
+        this.activeMiningPointerId = null;
+        const pts = Array.from(this.activePointers.values());
+        this.pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        this.pinchStartTargetDist = this.targetDistance;
+        this.pinchPrevMidX = (pts[0].x + pts[1].x) * 0.5;
+        this.pinchPrevMidY = (pts[0].y + pts[1].y) * 0.5;
+        return;
+      }
+
+      // 1-finger touch: tap a Golden Meteor, mine if touching the planet, or orbit if touching empty space!
+      if (this.tryHitBonusMeteor()) {
+        return;
+      }
+      const hit = this.raycastFromPointer();
+      this.currentHover = hit;
+      if (hit) {
+        this.isMiningHeld = true;
+        this.isOrbitDragging = false;
+        this.activeMiningPointerId = e.pointerId;
+        this.beamTickAccumulator = 0;
+        if (this.critCooldown <= 0) {
+          this.critCooldown = 0.34;
+          this.performManualStrike(hit, true);
+        }
+      } else {
+        this.isOrbitDragging = true;
+        this.isMiningHeld = false;
+        this.activeMiningPointerId = null;
+      }
+      return;
+    }
 
     if (e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)) {
       this.isOrbitDragging = true;
@@ -908,6 +966,47 @@ export class SceneManager {
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') {
+      if (!this.activePointers.has(e.pointerId)) return;
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (this.activePointers.size >= 2) {
+        const pts = Array.from(this.activePointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+
+        if (this.pinchStartDist > 8 && dist > 8) {
+          const ratio = this.pinchStartDist / dist;
+          this.targetDistance = Math.max(
+            this.minDistance,
+            Math.min(this.maxDistance, this.pinchStartTargetDist * ratio),
+          );
+        }
+
+        const dx = midX - this.pinchPrevMidX;
+        const dy = midY - this.pinchPrevMidY;
+        this.targetTheta -= dx * 0.0065;
+        this.targetPhi = Math.max(0.12, Math.min(Math.PI - 0.12, this.targetPhi - dy * 0.0065));
+        this.pinchPrevMidX = midX;
+        this.pinchPrevMidY = midY;
+        return;
+      }
+
+      if (this.isOrbitDragging) {
+        const dx = e.clientX - this.lastPointerX;
+        const dy = e.clientY - this.lastPointerY;
+        this.targetTheta -= dx * 0.0075;
+        this.targetPhi = Math.max(0.12, Math.min(Math.PI - 0.12, this.targetPhi - dy * 0.0075));
+      } else if (this.isMiningHeld && this.activeMiningPointerId === e.pointerId) {
+        this.updatePointerNdc(e.clientX, e.clientY);
+      }
+
+      this.lastPointerX = e.clientX;
+      this.lastPointerY = e.clientY;
+      return;
+    }
+
     this.updatePointerNdc(e.clientX, e.clientY);
 
     if (this.isOrbitDragging) {
@@ -922,6 +1021,23 @@ export class SceneManager {
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
+    if (e.pointerType === 'touch') {
+      this.activePointers.delete(e.pointerId);
+      if (e.pointerId === this.activeMiningPointerId) {
+        this.isMiningHeld = false;
+        this.activeMiningPointerId = null;
+      }
+      if (this.activePointers.size < 2) {
+        this.pinchStartDist = 0;
+      }
+      if (this.activePointers.size === 0) {
+        this.isOrbitDragging = false;
+        this.isMiningHeld = false;
+        this.pointerNdc.set(-99, -99);
+      }
+      return;
+    }
+
     if (e.button === 0) {
       this.isMiningHeld = false;
     }
@@ -1581,6 +1697,7 @@ export class SceneManager {
     dom.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerUp);
     dom.removeEventListener('wheel', this.handleWheel);
     dom.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('keydown', this.handleKeyDown);

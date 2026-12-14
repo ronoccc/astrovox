@@ -96,7 +96,7 @@ export const ForgeModal: React.FC<Props> = ({ store, onClose }) => {
             Custom Celestial Body Generator (Exact 1×1×1 Base Unit)
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="forge-two-col">
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, color: '#94a3b8' }}>
               Body Name
               <input

@@ -19,6 +19,8 @@
 * {
   box-sizing: border-box;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -28,7 +30,9 @@ body,
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg-space);
   color: var(--text-main);
   font-family: var(--font-display);
@@ -45,6 +49,7 @@ body,
   position: absolute;
   inset: 0;
   cursor: crosshair;
+  touch-action: none;
 }
 
 .canvas-host canvas {
@@ -112,7 +117,46 @@ body,
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 16px 20px;
+  padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+}
+
+.hud-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hud-body-traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.hud-bottom-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.overdrive-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 148px;
+}
+
+.modal-subtitle {
+  font-size: 12px;
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.forge-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
 }
 
 .hud-top {
@@ -462,7 +506,8 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 
 .modal-shell {
@@ -517,6 +562,7 @@ body,
   overflow: hidden;
   background: radial-gradient(circle at center, #0e1733 0%, #060a18 72%);
   cursor: grab;
+  touch-action: none;
 }
 
 .constellation-viewport:active {
@@ -645,7 +691,7 @@ body,
 /* Starmap Grid */
 .starmap-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
   gap: 14px;
 }
 
@@ -684,7 +730,7 @@ body,
 /* Bloxicon Grid */
 .codex-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -779,22 +825,261 @@ body,
 }
 
 @media (max-width: 900px) {
+  .hud-layer {
+    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .hud-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: start;
+  }
+
+  .hud-left-col {
+    gap: 6px;
+  }
+
+  .hud-brand-card {
+    min-width: 0;
+    padding: 8px 11px;
+  }
+
+  .brand-title {
+    font-size: 11px;
+  }
+
+  .tier-badge {
+    font-size: 10px;
+    padding: 1px 6px;
+  }
+
+  .body-name {
+    font-size: 16px;
+    margin: 2px 0 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .body-class,
+  .hud-body-traits,
+  .scale-meter {
+    display: none;
+  }
+
+  .perf-card {
+    width: auto;
+    padding: 6px 10px;
+  }
+
+  .currency-strip {
+    padding: 6px 8px;
+    gap: 6px;
+    justify-content: flex-end;
+    max-width: 52vw;
+  }
+
+  .currency-chip {
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  .currency-label {
+    font-size: 9px;
+  }
+
+  .currency-value {
+    font-size: 13px;
+  }
+
+  .hud-center-top {
+    grid-column: 1 / -1;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+    padding: 7px 10px;
+    gap: 6px;
+  }
+
+  .hud-bottom-stack {
+    gap: 7px;
+  }
+
+  .hud-bottom {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 7px;
+  }
+
+  .controls-hint {
+    display: none;
+  }
+
+  .action-dock {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 6px 8px;
+    gap: 7px;
+  }
+
+  .action-dock::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dock-btn {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 8px 13px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .utility-cluster {
+    align-self: flex-end;
+    padding: 5px 6px;
+    gap: 6px;
+  }
+
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .overdrive-bar {
+    width: 100%;
+    justify-content: space-between;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .overdrive-meter {
+    min-width: 100px;
+    flex: 1 1 100px;
+  }
+
+  .overdrive-btn {
+    min-height: 36px;
+    padding: 6px 9px;
+    font-size: 11px;
+  }
+
+  .overdrive-key-hint {
+    display: none;
+  }
+
+  .toast-stack {
+    top: auto;
+    bottom: 148px;
+    left: 10px;
+    right: 10px;
+    align-items: center;
+  }
+
+  .toast-card {
+    min-width: 0;
+    width: min(360px, 100%);
+    padding: 8px 12px;
+  }
+
+  /* Modals & Constellation Skill Tree on Mobile */
+  .modal-backdrop {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  .modal-shell {
+    width: 100%;
+    max-height: 94dvh;
+    border-radius: 14px;
+  }
+
+  .constellation-shell {
+    width: 100%;
+    height: 94dvh;
+  }
+
+  .modal-header {
+    padding: 12px 14px;
+  }
+
+  .modal-title {
+    font-size: 15px;
+    gap: 8px;
+  }
+
+  .modal-subtitle {
+    display: none;
+  }
+
+  .modal-body {
+    padding: 14px;
+  }
+
   .constellation-layout {
     grid-template-columns: 1fr;
     grid-template-rows: 1fr auto;
   }
+
+  .constellation-toolbar {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .constellation-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .branch-pill {
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: 4px 10px;
+  }
+
+  .zoom-controls {
+    bottom: 8px;
+    left: 8px;
+  }
+
   .constellation-inspector {
     border-left: none;
     border-top: 1px solid rgba(148, 163, 184, 0.16);
+    padding: 12px 14px;
+    max-height: 44dvh;
+    overflow-y: auto;
+    gap: 10px;
   }
-  .hud-top {
-    flex-direction: column;
+
+  .buy-btn {
+    min-height: 44px;
   }
-  .hud-bottom {
-    flex-wrap: wrap;
-    justify-content: center;
+
+  .forge-two-col {
+    grid-template-columns: 1fr;
   }
-  .controls-hint {
-    display: none;
+}
+
+@media (max-width: 480px) {
+  .currency-chip {
+    padding: 3px 6px;
+  }
+  .currency-dot {
+    width: 7px;
+    height: 7px;
+  }
+  .currency-value {
+    font-size: 12px;
+  }
+  .floating-popup {
+    font-size: 12px;
   }
 }
