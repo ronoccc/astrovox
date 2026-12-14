@@ -1,0 +1,406 @@
+import React from 'react';
+import {
+  Bomb,
+  BookOpen,
+  Compass,
+  Eye,
+  Flame,
+  Gem,
+  Globe,
+  Hammer,
+  RefreshCw,
+  RotateCw,
+  Settings,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
+import { CELESTIAL_BODIES } from '../game/CelestialBodies';
+import { formatNumber, GameStore } from '../game/GameStore';
+import { SKILL_NODES } from '../game/SkillTreeData';
+
+export type HudModalKind =
+  | 'skills'
+  | 'starmap'
+  | 'bloxicon'
+  | 'prestige'
+  | 'relics'
+  | 'forge'
+  | 'settings';
+
+interface Props {
+  store: GameStore;
+  autoRotate: boolean;
+  muted: boolean;
+  onToggleAutoRotate: () => void;
+  onResetCamera: () => void;
+  onToggleMute: () => void;
+  onTriggerXRay: () => void;
+  onTriggerSuperWeapon: (kind: 'solar_lance' | 'antimatter_bomb' | 'swarm_frenzy') => void;
+  onTriggerBlackHole: () => void;
+  onOpenModal: (modal: HudModalKind) => void;
+}
+
+export const HudOverlay: React.FC<Props> = ({
+  store,
+  autoRotate,
+  muted,
+  onToggleAutoRotate,
+  onResetCamera,
+  onToggleMute,
+  onTriggerXRay,
+  onTriggerSuperWeapon,
+  onTriggerBlackHole,
+  onOpenModal,
+}) => {
+  const state = store.getState();
+  const stats = store.getStats();
+  const body = store.getCurrentBody();
+  const tel = store.telemetry;
+  const perf = store.perfTelemetry;
+
+  const baseBody = CELESTIAL_BODIES[0];
+  const scaleRatio = (body.diameter / baseBody.diameter).toFixed(1);
+  const excavationPct =
+    tel.totalInitialVoxels > 0
+      ? ((1 - tel.remainingVoxels / tel.totalInitialVoxels) * 100).toFixed(1)
+      : '0.0';
+  const corePct =
+    tel.totalInitialCoreVoxels > 0
+      ? Math.max(0, (tel.remainingCoreVoxels / tel.totalInitialCoreVoxels) * 100)
+      : 0;
+
+  const affordableCount = SKILL_NODES.filter((n) => store.canAffordSkill(n.id)).length;
+  const showStarlight = state.starlight > 0 || state.unlockedBodyIds.includes('halley-x');
+  const showAstral = store.canPrestige() || state.astralEssence > 0 || state.supernovaCount > 0;
+  const charge = tel.overdriveCharge;
+
+  return (
+    <div className="hud-layer">
+      {/* Top Row */}
+      <div className="hud-top">
+        {/* Left Column: Brand + Optional Perf Telemetry */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="glass-panel hud-brand-card">
+            <div className="brand-row">
+              <span className="brand-title">ASTROVOX</span>
+              <span className="tier-badge">
+                {body.id.startsWith('endless-')
+                  ? `ENDLESS Ω-${body.tier - 10}`
+                  : body.id.startsWith('custom-')
+                    ? 'CUSTOM FORGE'
+                    : `TIER ${body.tier} / ${CELESTIAL_BODIES.length}`}
+              </span>
+            </div>
+            <div className="body-name">{body.name}</div>
+            <div className="body-class">{body.classification}</div>
+
+            <div className="scale-meter">
+              <div className="scale-row">
+                <span>Base Voxel Unit</span>
+                <span className="scale-unit-pill">1×1×1 = 1m³ (Fixed)</span>
+              </div>
+              <div className="scale-row">
+                <span>Body Diameter</span>
+                <span>
+                  {body.diameter} vox ({scaleRatio}× Tier 1)
+                </span>
+              </div>
+              <div className="scale-row">
+                <span>Remaining Voxels</span>
+                <span>
+                  {formatNumber(tel.remainingVoxels)} / {formatNumber(tel.totalInitialVoxels)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {state.settings.showPerfHud && (
+            <div className="glass-panel perf-card">
+              <div className="scale-row">
+                <span>Frame rate</span>
+                <span style={{ color: '#34d399' }}>{perf.fps} fps</span>
+              </div>
+              <div className="scale-row">
+                <span>Frame time</span>
+                <span>{perf.frameTimeMs} ms</span>
+              </div>
+              <div className="scale-row">
+                <span>Draw calls</span>
+                <span>{perf.drawCalls}</span>
+              </div>
+              <div className="scale-row">
+                <span>Triangles</span>
+                <span>{formatNumber(perf.triangles)}</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Center Core & Excavation Progress */}
+        <div className="glass-panel hud-center-top">
+          <div className="bar-block">
+            <div className="bar-header">
+              <span style={{ color: '#ff3d8b', fontWeight: 700 }}>
+                {tel.coreShattered ? 'CORE SHATTERED ✓' : 'PLANETARY CORE'}
+              </span>
+              <span>{tel.coreShattered ? '0%' : `${corePct.toFixed(0)}%`}</span>
+            </div>
+            <div className="bar-track">
+              <div
+                className="bar-fill core"
+                style={{ width: `${tel.coreShattered ? 0 : corePct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="bar-block">
+            <div className="bar-header">
+              <span style={{ color: '#7dd3fc' }}>EXCAVATION</span>
+              <span>{excavationPct}%</span>
+            </div>
+            <div className="bar-track">
+              <div className="bar-fill excavation" style={{ width: `${excavationPct}%` }} />
+            </div>
+          </div>
+
+          {tel.swarmFrenzyRemaining > 0 && (
+            <div className="bar-header" style={{ color: '#fde047', fontWeight: 700 }}>
+              <span>⚡ SWARM FRENZY ACTIVE</span>
+              <span>{tel.swarmFrenzyRemaining.toFixed(1)}s</span>
+            </div>
+          )}
+
+          {stats.maxComboBonus > 0 && tel.comboHeat > 0.02 && (
+            <div className="bar-header" style={{ color: '#fb923c' }}>
+              <span>THERMAL COMBO</span>
+              <span>+{Math.round(tel.comboHeat * stats.maxComboBonus * 100)}% Value</span>
+            </div>
+          )}
+
+          {tel.coreShattered && tel.remainingVoxels > 0 && (
+            <button
+              className="buy-btn"
+              style={{
+                padding: '7px 10px',
+                fontSize: 12,
+                marginTop: 2,
+                background:
+                  'linear-gradient(135deg, rgba(192, 132, 252, 0.3), rgba(255, 61, 139, 0.28))',
+                borderColor: 'rgba(192, 132, 252, 0.7)',
+                color: '#f5d0fe',
+              }}
+              onClick={onTriggerBlackHole}
+            >
+              ◉ Collapse into Black Hole
+            </button>
+          )}
+        </div>
+
+        {/* Right Currency Strip */}
+        <div className="glass-panel currency-strip">
+          <div className="currency-chip">
+            <span className="currency-dot" style={{ background: '#38bdf8', boxShadow: '0 0 8px #38bdf8' }} />
+            <div>
+              <span className="currency-label">Credits</span>
+              <span className="currency-value">{formatNumber(state.credits)}</span>
+            </div>
+          </div>
+
+          <div className="currency-chip">
+            <span className="currency-dot" style={{ background: '#ff3d8b', boxShadow: '0 0 8px #ff3d8b' }} />
+            <div>
+              <span className="currency-label">Core Shards</span>
+              <span className="currency-value">{formatNumber(state.coreShards)}</span>
+            </div>
+          </div>
+
+          {showStarlight && (
+            <div className="currency-chip">
+              <span className="currency-dot" style={{ background: '#c084fc', boxShadow: '0 0 8px #c084fc' }} />
+              <div>
+                <span className="currency-label">Starlight</span>
+                <span className="currency-value">{formatNumber(state.starlight)}</span>
+              </div>
+            </div>
+          )}
+
+          {showAstral && (
+            <div className="currency-chip">
+              <span className="currency-dot" style={{ background: '#fde047', boxShadow: '0 0 8px #fde047' }} />
+              <div>
+                <span className="currency-label">Astral</span>
+                <span className="currency-value">{formatNumber(state.astralEssence)}</span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Area: Overdrive Bar + Main Dock */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {/* Overdrive Super-Weapon Strip */}
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <div className="glass-panel overdrive-bar">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 148 }}>
+              <Zap size={14} color="#fde047" />
+              <div style={{ flex: 1 }}>
+                <div className="bar-header" style={{ fontSize: 10 }}>
+                  <span style={{ color: '#fde047' }}>OVERDRIVE</span>
+                  <span>{Math.floor(charge)}%</span>
+                </div>
+                <div className="bar-track" style={{ height: 5 }}>
+                  <div
+                    className="bar-fill"
+                    style={{
+                      width: `${charge}%`,
+                      background: 'linear-gradient(90deg, #fb923c, #fde047)',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button
+              className={`overdrive-btn ${charge >= 50 ? 'ready' : ''}`}
+              disabled={charge < 50}
+              onClick={() => onTriggerSuperWeapon('solar_lance')}
+              title="Pierce straight through the planet (50% Overdrive • Key 1)"
+            >
+              <Zap size={13} /> Solar Lance [1]
+            </button>
+            <button
+              className={`overdrive-btn ${charge >= 75 ? 'ready' : ''}`}
+              disabled={charge < 75}
+              onClick={() => onTriggerSuperWeapon('antimatter_bomb')}
+              title="Detonate massive antimatter crater (75% Overdrive • Key 2)"
+            >
+              <Bomb size={13} /> Antimatter [2]
+            </button>
+            <button
+              className={`overdrive-btn ${charge >= 100 ? 'ready' : ''}`}
+              disabled={charge < 100}
+              onClick={() => onTriggerSuperWeapon('swarm_frenzy')}
+              title="3x Drone Fire Rate & 2x Drone Damage for 10s (100% Overdrive • Key 3)"
+            >
+              <Flame size={13} /> Frenzy [3]
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom Dock Row */}
+        <div className="hud-bottom">
+          <div className="glass-panel controls-hint">
+            <div>
+              <strong>Hold LMB</strong> Beam &nbsp;•&nbsp; <strong>Click</strong> Crit &nbsp;•&nbsp;{' '}
+              <strong>1-3</strong> Overdrive
+            </div>
+            <div>
+              <strong>RMB / WASD</strong> Orbit &nbsp;•&nbsp; <strong>Scroll / Q-E</strong> Zoom
+            </div>
+          </div>
+
+          <div className="glass-panel action-dock">
+            <button className="dock-btn primary" onClick={() => onOpenModal('skills')}>
+              <Sparkles size={16} color="#38bdf8" />
+              <span>Skill Tree</span>
+              {affordableCount > 0 && <span className="dock-badge">{affordableCount}</span>}
+            </button>
+
+            <button className="dock-btn" onClick={() => onOpenModal('starmap')}>
+              <Globe size={16} color="#34d399" />
+              <span>Starmap</span>
+            </button>
+
+            <button className="dock-btn" onClick={() => onOpenModal('relics')}>
+              <Gem size={16} color="#c084fc" />
+              <span>Relics</span>
+              {state.ownedRelicIds.length > state.equippedRelicIds.length &&
+                state.equippedRelicIds.length < store.getMaxRelicSlots() && (
+                  <span className="dock-badge" style={{ background: '#c084fc', color: '#1e0836' }}>
+                    !
+                  </span>
+                )}
+            </button>
+
+            <button className="dock-btn" onClick={() => onOpenModal('forge')}>
+              <Hammer size={16} color="#fb923c" />
+              <span>Forge</span>
+            </button>
+
+            <button className="dock-btn" onClick={() => onOpenModal('bloxicon')}>
+              <BookOpen size={16} color="#cbd5e1" />
+              <span>Bloxicon</span>
+            </button>
+
+            {stats.xrayUnlocked && (
+              <button
+                className="dock-btn"
+                disabled={tel.xrayCooldown > 0 && tel.xrayRemaining <= 0}
+                onClick={onTriggerXRay}
+                title="Highlight hidden ore veins & core through rock (X)"
+              >
+                <Eye size={16} color="#c084fc" />
+                <span>
+                  {tel.xrayRemaining > 0
+                    ? `X-Ray ${Math.ceil(tel.xrayRemaining)}s`
+                    : tel.xrayCooldown > 0
+                      ? `CD ${Math.ceil(tel.xrayCooldown)}s`
+                      : 'X-Ray'}
+                </span>
+              </button>
+            )}
+
+            {showAstral && (
+              <button className="dock-btn supernova" onClick={() => onOpenModal('prestige')}>
+                <Flame size={16} color="#fde047" />
+                <span>Supernova</span>
+              </button>
+            )}
+          </div>
+
+          <div className="glass-panel utility-cluster">
+            <button
+              className="icon-btn"
+              onClick={() =>
+                body.id.startsWith('endless-')
+                  ? store.launchEndlessSector(state.endlessSectorLevel)
+                  : body.id.startsWith('custom-')
+                    ? store.launchCustomBody(body)
+                    : store.selectBody(body.id, true)
+              }
+              title="Regenerate Fresh Celestial Body"
+            >
+              <RefreshCw size={16} />
+            </button>
+            <button
+              className={`icon-btn ${autoRotate ? 'active' : ''}`}
+              onClick={onToggleAutoRotate}
+              title="Toggle Auto-Orbit"
+            >
+              <RotateCw size={16} />
+            </button>
+            <button className="icon-btn" onClick={onResetCamera} title="Reset Camera (R)">
+              <Compass size={16} />
+            </button>
+            <button
+              className="icon-btn"
+              onClick={onToggleMute}
+              title={muted ? 'Unmute Audio' : 'Mute Audio'}
+            >
+              {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
+            <button
+              className="icon-btn"
+              onClick={() => onOpenModal('settings')}
+              title="Settings & Save Manager"
+            >
+              <Settings size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

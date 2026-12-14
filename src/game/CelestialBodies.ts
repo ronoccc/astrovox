@@ -1,0 +1,316 @@
+import { MaterialId } from '../engine/VoxelConstants';
+
+export interface CelestialBodyDef {
+  id: string;
+  tier: number;
+  name: string;
+  classification: string;
+  subtitle: string;
+  /** Exact diameter in 1x1x1 base voxel units */
+  diameter: number;
+  /** Radius in 1x1x1 base voxel units */
+  radius: number;
+  /** Core radius in 1x1x1 base voxel units */
+  coreRadius: number;
+  /** Special structural features built from exact 1x1x1 voxels */
+  hasRing?: boolean;
+  ringInnerRadius?: number;
+  ringOuterRadius?: number;
+  hasDualRings?: boolean;
+  hasCometTail?: boolean;
+  hasPolarJets?: boolean;
+  isAnomaly?: boolean;
+  seed: number;
+  /** Multiplier applied to voxel HP on this body */
+  hardnessMultiplier: number;
+  /** Multiplier applied to voxel credit value on this body */
+  valueMultiplier: number;
+  /** Core Shards awarded when cracking the core */
+  coreShardReward: number;
+  /** Starlight awarded when cracking the core */
+  starlightReward: number;
+  /** Permanent credit multiplier gained for 100% strip-mining this body */
+  masteryBonus: number;
+  atmosphereColor: number;
+  coreGlowColor: number;
+  ambientTint: number;
+  primaryMaterials: MaterialId[];
+}
+
+export const CELESTIAL_BODIES: CelestialBodyDef[] = [
+  {
+    id: 'pebble-7',
+    tier: 1,
+    name: 'Pebble-7',
+    classification: 'Iron Meteoroid',
+    subtitle: 'A tumbling nickel-iron shard drifting in the outer belt.',
+    diameter: 9,
+    radius: 4.5,
+    coreRadius: 1.65,
+    seed: 104729,
+    hardnessMultiplier: 0.85,
+    valueMultiplier: 1.2,
+    coreShardReward: 4,
+    starlightReward: 0,
+    masteryBonus: 0.25,
+    atmosphereColor: 0x6c8cff,
+    coreGlowColor: 0xff5a36,
+    ambientTint: 0x1c2541,
+    primaryMaterials: [MaterialId.Regolith, MaterialId.IronOre, MaterialId.CoreMatter],
+  },
+  {
+    id: 'ceres-minor',
+    tier: 2,
+    name: 'Ceres Minor',
+    classification: 'Chondrite Asteroid',
+    subtitle: 'Cratered carbonaceous stone laced with conductive copper veins.',
+    diameter: 17,
+    radius: 8.5,
+    coreRadius: 2.4,
+    seed: 229403,
+    hardnessMultiplier: 1.25,
+    valueMultiplier: 2.8,
+    coreShardReward: 10,
+    starlightReward: 0,
+    masteryBonus: 0.35,
+    atmosphereColor: 0xd99b52,
+    coreGlowColor: 0xff8c24,
+    ambientTint: 0x261f1a,
+    primaryMaterials: [
+      MaterialId.Silicate,
+      MaterialId.Regolith,
+      MaterialId.CopperOre,
+      MaterialId.IronOre,
+      MaterialId.CoreMatter,
+    ],
+  },
+  {
+    id: 'halley-x',
+    tier: 3,
+    name: 'Halley-X',
+    classification: 'Crystal Comet (Anomaly)',
+    subtitle: 'A hyper-velocity icy comet trailing a harvestable 1×1×1 crystal tail.',
+    diameter: 23,
+    radius: 11.5,
+    coreRadius: 2.8,
+    hasCometTail: true,
+    isAnomaly: true,
+    seed: 314159,
+    hardnessMultiplier: 1.7,
+    valueMultiplier: 5.5,
+    coreShardReward: 16,
+    starlightReward: 3,
+    masteryBonus: 0.45,
+    atmosphereColor: 0x2dd4bf,
+    coreGlowColor: 0x5cf2ff,
+    ambientTint: 0x0d262b,
+    primaryMaterials: [
+      MaterialId.CryoIce,
+      MaterialId.DiamondOre,
+      MaterialId.AncientRelic,
+      MaterialId.CoreMatter,
+    ],
+  },
+  {
+    id: 'selene',
+    tier: 4,
+    name: 'Selene',
+    classification: 'Cratered Moon',
+    subtitle: 'Ancient lunar satellite hiding titanium seams beneath dark basalt.',
+    diameter: 29,
+    radius: 14.5,
+    coreRadius: 3.4,
+    seed: 381947,
+    hardnessMultiplier: 2.1,
+    valueMultiplier: 8.5,
+    coreShardReward: 26,
+    starlightReward: 8,
+    masteryBonus: 0.55,
+    atmosphereColor: 0x9cb8e8,
+    coreGlowColor: 0x5ce1e6,
+    ambientTint: 0x162033,
+    primaryMaterials: [
+      MaterialId.LunarDust,
+      MaterialId.Basalt,
+      MaterialId.TitaniumOre,
+      MaterialId.AncientRelic,
+      MaterialId.CoreMatter,
+    ],
+  },
+  {
+    id: 'terravox',
+    tier: 5,
+    name: 'Terravox',
+    classification: 'Terrestrial World',
+    subtitle: 'Verdant continents, crystallized oceans, and a roaring diamond-studded mantle.',
+    diameter: 45,
+    radius: 22.5,
+    coreRadius: 4.5,
+    seed: 512981,
+    hardnessMultiplier: 3.4,
+    valueMultiplier: 22,
+    coreShardReward: 60,
+    starlightReward: 22,
+    masteryBonus: 0.75,
+    atmosphereColor: 0x3db5ff,
+    coreGlowColor: 0xff3d8b,
+    ambientTint: 0x112536,
+    primaryMaterials: [
+      MaterialId.VerdantCrust,
+      MaterialId.OceanWater,
+      MaterialId.Bedrock,
+      MaterialId.GoldOre,
+      MaterialId.MagmaRock,
+      MaterialId.DiamondOre,
+      MaterialId.CoreMatter,
+    ],
+  },
+  {
+    id: 'vela-09',
+    tier: 6,
+    name: 'Vela-09',
+    classification: 'Neutron Pulsar (Anomaly)',
+    subtitle: 'A magnetized collapsed star blasting twin polar voxel plasma jets into space.',
+    diameter: 55,
+    radius: 27.5,
+    coreRadius: 5.2,
+    hasPolarJets: true,
+    isAnomaly: true,
+    seed: 609811,
+    hardnessMultiplier: 5.0,
+    valueMultiplier: 48,
+    coreShardReward: 105,
+    starlightReward: 48,
+    masteryBonus: 0.95,
+    atmosphereColor: 0xc084fc,
+    coreGlowColor: 0x38f9b5,
+    ambientTint: 0x1d1136,
+    primaryMaterials: [
+      MaterialId.Permafrost,
+      MaterialId.ExoticQuartz,
+      MaterialId.Solarite,
+      MaterialId.DarkMatter,
+      MaterialId.CoreMatter,
+    ],
+  },
+  {
+    id: 'cryon-ix',
+    tier: 7,
+    name: 'Cryon-IX',
+    classification: 'Ringed Ice Giant',
+    subtitle: 'A towering cryogenic titan encircled by a harvestable voxel debris ring.',
+    diameter: 65,
+    radius: 32.5,
+    coreRadius: 5.9,
+    hasRing: true,
+    ringInnerRadius: 40,
+    ringOuterRadius: 49,
+    seed: 774123,
+    hardnessMultiplier: 6.2,
+    valueMultiplier: 80,
+    coreShardReward: 155,
+    starlightReward: 75,
+    masteryBonus: 1.15,
+    atmosphereColor: 0x70d6ff,
+    coreGlowColor: 0xc973ff,
+    ambientTint: 0x0f1f3d,
+    primaryMaterials: [
+      MaterialId.CryoIce,
+      MaterialId.Permafrost,
+      MaterialId.ExoticQuartz,
+      MaterialId.DiamondOre,
+      MaterialId.CoreMatter,
+    ],
+  },
+  {
+    id: 'sol-ignis',
+    tier: 8,
+    name: 'Sol-Ignis',
+    classification: 'Crimson Dwarf Star',
+    subtitle: 'Solidified stellar plasma radiating immense energy from a fusion heart.',
+    diameter: 89,
+    radius: 44.5,
+    coreRadius: 7.5,
+    seed: 918273,
+    hardnessMultiplier: 10.5,
+    valueMultiplier: 220,
+    coreShardReward: 340,
+    starlightReward: 190,
+    masteryBonus: 1.6,
+    atmosphereColor: 0xff6b2b,
+    coreGlowColor: 0xffe45e,
+    ambientTint: 0x2e120a,
+    primaryMaterials: [
+      MaterialId.SolarPlasma,
+      MaterialId.MagmaRock,
+      MaterialId.Solarite,
+      MaterialId.GoldOre,
+      MaterialId.CoreMatter,
+    ],
+  },
+  {
+    id: 'aethelgard',
+    tier: 9,
+    name: 'Aethelgard',
+    classification: 'Dyson Hypergiant',
+    subtitle: 'A colossal Type-II megastructure encasing a dark-matter genesis core.',
+    diameter: 115,
+    radius: 57.5,
+    coreRadius: 9.2,
+    hasRing: true,
+    ringInnerRadius: 65,
+    ringOuterRadius: 74,
+    seed: 1337421,
+    hardnessMultiplier: 19,
+    valueMultiplier: 700,
+    coreShardReward: 850,
+    starlightReward: 520,
+    masteryBonus: 2.5,
+    atmosphereColor: 0xb16bff,
+    coreGlowColor: 0x38f9b5,
+    ambientTint: 0x160f2b,
+    primaryMaterials: [
+      MaterialId.DysonHull,
+      MaterialId.Solarite,
+      MaterialId.DarkMatter,
+      MaterialId.AncientRelic,
+      MaterialId.CoreMatter,
+    ],
+  },
+  {
+    id: 'chronos-omega',
+    tier: 10,
+    name: 'Chronos-Ω',
+    classification: 'Galactic Singularity (Apex)',
+    subtitle: 'Twin orthogonal Dyson rings orbiting a 129-voxel dark-matter singularity.',
+    diameter: 129,
+    radius: 64.5,
+    coreRadius: 11.0,
+    hasRing: true,
+    hasDualRings: true,
+    ringInnerRadius: 73,
+    ringOuterRadius: 81,
+    isAnomaly: true,
+    seed: 9999991,
+    hardnessMultiplier: 34,
+    valueMultiplier: 2200,
+    coreShardReward: 2200,
+    starlightReward: 1500,
+    masteryBonus: 4.0,
+    atmosphereColor: 0x38f9b5,
+    coreGlowColor: 0xfde047,
+    ambientTint: 0x081c24,
+    primaryMaterials: [
+      MaterialId.DysonHull,
+      MaterialId.DarkMatter,
+      MaterialId.Solarite,
+      MaterialId.ExoticQuartz,
+      MaterialId.AncientRelic,
+      MaterialId.CoreMatter,
+    ],
+  },
+];
+
+export function getBodyById(id: string): CelestialBodyDef {
+  return CELESTIAL_BODIES.find((b) => b.id === id) ?? CELESTIAL_BODIES[0];
+}

@@ -1,0 +1,626 @@
+import { CELESTIAL_BODIES, CelestialBodyDef, getBodyById } from './CelestialBodies';
+import { createEndlessBody } from './CustomBodyForge';
+import { rollRelicDrop } from './RelicSystem';
+import { CurrencyType, getSkillCost, SKILL_MAP, SKILL_NODES } from './SkillTreeData';
+import { computeEffectiveStats, EffectiveStats } from './StatsCalculator';
+import { MATERIALS, MaterialId } from '../engine/VoxelConstants';
+
+export interface GameSettings {
+  bloomStrength: number;
+  audioVolume: number;
+  showPerfHud: boolean;
+}
+
+export interface PerfTelemetry {
+  fps: number;
+  frameTimeMs: number;
+  drawCalls: number;
+  triangles: number;
+}
+
+export interface SaveState {
+  version: number;
+  credits: number;
+  coreShards: number;
+  starlight: number;
+  astralEssence: number;
+  totalCreditsEarned: number;
+  totalVoxelsMined: number;
+  currentBodyId: string;
+  unlockedBodyIds: string[];
+  crackedBodyIds: string[];
+  masteredBodyIds: string[];
+  skills: Record<string, number>;
+  discoveredMaterials: Record<number, number>; // MaterialId -> total count mined
+  ownedRelicIds: string[];
+  equippedRelicIds: string[];
+  endlessSectorLevel: number;
+  supernovaCount: number;
+  settings: GameSettings;
+  lastSavedAt: number;
+}
+
+export interface LiveBodyTelemetry {
+  totalInitialVoxels: number;
+  remainingVoxels: number;
+  totalInitialCoreVoxels: number;
+  remainingCoreVoxels: number;
+  coreShattered: boolean;
+  comboHeat: number; // 0..1
+  xrayRemaining: number;
+  xrayCooldown: number;
+  overdriveCharge: number; // 0..100
+  swarmFrenzyRemaining: number; // seconds
+}
+
+export interface ToastMessage {
+  id: number;
+  title: string;
+  detail: string;
+  accent: string;
+}
+
+const SAVE_KEY = 'astrovox_save_v1';
+
+function createDefaultSave(): SaveState {
+  return {
+    version: 2,
+    credits: 0,
+    coreShards: 0,
+    starlight: 0,
+    astralEssence: 0,
+    totalCreditsEarned: 0,
+    totalVoxelsMined: 0,
+    currentBodyId: CELESTIAL_BODIES[0].id,
+    unlockedBodyIds: [CELESTIAL_BODIES[0].id],
+    crackedBodyIds: [],
+    masteredBodyIds: [],
+    skills: {},
+    discoveredMaterials: {},
+    ownedRelicIds: [],
+    equippedRelicIds: [],
+    endlessSectorLevel: 1,
+    supernovaCount: 0,
+    settings: {
+      bloomStrength: 0.56,
+      audioVolume: 0.35,
+      showPerfHud: true,
+    },
+    lastSavedAt: Date.now(),
+  };
+}
+
+type Listener = () => void;
+
+export class GameStore {
+  private state: SaveState;
+  private stats: EffectiveStats;
+  private listeners = new Set<Listener>();
+  private bodyChangeListeners = new Set<(body: CelestialBodyDef, regenerate: boolean) => void>();
+  private toastId = 1;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private activeCustomBody: CelestialBodyDef | null = null;
+
+  telemetry: LiveBodyTelemetry = {
+    totalInitialVoxels: 1,
+    remainingVoxels: 1,
+    totalInitialCoreVoxels: 1,
+    remainingCoreVoxels: 1,
+    coreShattered: false,
+    comboHeat: 0,
+    xrayRemaining: 0,
+    xrayCooldown: 0,
+    overdriveCharge: 0,
+    swarmFrenzyRemaining: 0,
+  };
+
+  perfTelemetry: PerfTelemetry = {
+    fps: 60,
+    frameTimeMs: 16.7,
+    drawCalls: 0,
+    triangles: 0,
+  };
+
+  toasts: ToastMessage[] = [];
+
+  constructor(initialSave?: SaveState) {
+    this.state = initialSave ?? this.loadFromStorage();
+    this.stats = computeEffectiveStats(
+      this.state.skills,
+      this.state.masteredBodyIds,
+      this.state.supernovaCount,
+      this.state.equippedRelicIds,
+      false,
+    );
+    if (!initialSave) {
+      this.applyOfflineProgress();
+    }
+  }
+
+  private applyOfflineProgress(): void {
+    const now = Date.now();
+    const elapsedSec = Math.min(86400, Math.floor((now - this.state.lastSavedAt) / 1000));
+    const totalDrones =
+      this.stats.scoutCount +
+      this.stats.bargeCount * 2 +
+      this.stats.trenchCount * 2 +
+      this.stats.seekerCount * 2;
+    if (elapsedSec < 30 || totalDrones <= 0) return;
+
+    const body = this.getCurrentBody();
+    const estCreditsPerSec =
+      totalDrones *
+      this.stats.droneFireRate *
+      body.valueMultiplier *
+      this.stats.valueMultiplier *
+      2.2 *
+      this.stats.offlineEfficiency;
+
+    const earned = Math.max(1, Math.round(estCreditsPerSec * elapsedSec));
+    this.state.credits += earned;
+    this.state.totalCreditsEarned += earned;
+    this.pushToast(
+      'OFFLINE DRONE HARVEST',
+      `Your orbital fleet mined +${formatNumber(earned)} Credits while away (${Math.floor(elapsedSec / 60)}m)!`,
+      '#2dd4bf',
+    );
+  }
+
+  private loadFromStorage(): SaveState {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return createDefaultSave();
+    }
+    try {
+      const raw = window.localStorage.getItem(SAVE_KEY);
+      if (!raw) return createDefaultSave();
+      const parsed = JSON.parse(raw) as Partial<SaveState>;
+      return {
+        ...createDefaultSave(),
+        ...parsed,
+        skills: { ...(parsed.skills ?? {}) },
+        discoveredMaterials: { ...(parsed.discoveredMaterials ?? {}) },
+        unlockedBodyIds: parsed.unlockedBodyIds?.length
+          ? parsed.unlockedBodyIds
+          : [CELESTIAL_BODIES[0].id],
+        crackedBodyIds: parsed.crackedBodyIds ?? [],
+        masteredBodyIds: parsed.masteredBodyIds ?? [],
+        ownedRelicIds: parsed.ownedRelicIds ?? [],
+        equippedRelicIds: parsed.equippedRelicIds ?? [],
+        endlessSectorLevel: parsed.endlessSectorLevel ?? 1,
+        settings: {
+          bloomStrength: parsed.settings?.bloomStrength ?? 0.56,
+          audioVolume: parsed.settings?.audioVolume ?? 0.35,
+          showPerfHud: parsed.settings?.showPerfHud ?? true,
+        },
+      };
+    } catch {
+      return createDefaultSave();
+    }
+  }
+
+  saveNow(): void {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    this.state.lastSavedAt = Date.now();
+    try {
+      window.localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }
+
+  private scheduleSave(): void {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.saveNow();
+    }, 1500);
+  }
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  onBodyChange(cb: (body: CelestialBodyDef, regenerate: boolean) => void): () => void {
+    this.bodyChangeListeners.add(cb);
+    return () => this.bodyChangeListeners.delete(cb);
+  }
+
+  private emit(): void {
+    for (const l of this.listeners) l();
+  }
+
+  getState(): Readonly<SaveState> {
+    return this.state;
+  }
+
+  getStats(): Readonly<EffectiveStats> {
+    return this.stats;
+  }
+
+  getCurrentBody(): CelestialBodyDef {
+    if (this.activeCustomBody) return this.activeCustomBody;
+    return getBodyById(this.state.currentBodyId);
+  }
+
+  getMaxRelicSlots(): number {
+    return this.state.supernovaCount > 0 ? 4 : 3;
+  }
+
+  updateSettings(patch: Partial<GameSettings>): void {
+    this.state.settings = { ...this.state.settings, ...patch };
+    this.saveNow();
+    this.emit();
+  }
+
+  updatePerfTelemetry(patch: PerfTelemetry): void {
+    this.perfTelemetry = patch;
+    this.emit();
+  }
+
+  equipRelic(relicId: string): boolean {
+    if (!this.state.ownedRelicIds.includes(relicId)) return false;
+    if (this.state.equippedRelicIds.includes(relicId)) return false;
+    if (this.state.equippedRelicIds.length >= this.getMaxRelicSlots()) return false;
+    this.state.equippedRelicIds = [...this.state.equippedRelicIds, relicId];
+    this.recomputeStats();
+    this.saveNow();
+    this.emit();
+    return true;
+  }
+
+  unequipRelic(relicId: string): boolean {
+    if (!this.state.equippedRelicIds.includes(relicId)) return false;
+    this.state.equippedRelicIds = this.state.equippedRelicIds.filter((id) => id !== relicId);
+    this.recomputeStats();
+    this.saveNow();
+    this.emit();
+    return true;
+  }
+
+  grantRelicDrop(bodyTier: number): void {
+    const drop = rollRelicDrop(bodyTier, this.state.ownedRelicIds);
+    if (!this.state.ownedRelicIds.includes(drop.id)) {
+      this.state.ownedRelicIds = [...this.state.ownedRelicIds, drop.id];
+      this.pushToast(
+        `RELIC MODULE FOUND — ${drop.name.toUpperCase()}`,
+        `${drop.rarity.toUpperCase()} • ${drop.effectText}`,
+        drop.rarity === 'mythic'
+          ? '#fde047'
+          : drop.rarity === 'epic'
+            ? '#c084fc'
+            : drop.rarity === 'rare'
+              ? '#38bdf8'
+              : '#cbd5e1',
+      );
+    } else {
+      const salvage = Math.max(2, Math.round(bodyTier * 3));
+      this.state.coreShards += salvage;
+      this.pushToast(
+        `DUPLICATE RELIC SALVAGED`,
+        `${drop.name} converted into +${salvage} Core Shards`,
+        '#94a3b8',
+      );
+    }
+  }
+
+  consumeOverdrive(cost: number): boolean {
+    if (this.telemetry.overdriveCharge < cost) return false;
+    this.telemetry.overdriveCharge = Math.max(0, this.telemetry.overdriveCharge - cost);
+    this.emit();
+    return true;
+  }
+
+  setSwarmFrenzyRemaining(sec: number): void {
+    const wasActive = this.telemetry.swarmFrenzyRemaining > 0;
+    const isActive = sec > 0;
+    this.telemetry.swarmFrenzyRemaining = Math.max(0, sec);
+    if (wasActive !== isActive) {
+      this.recomputeStats();
+    }
+    this.emit();
+  }
+
+  launchCustomBody(body: CelestialBodyDef): void {
+    this.activeCustomBody = body;
+    for (const cb of this.bodyChangeListeners) cb(body, true);
+    this.emit();
+  }
+
+  launchEndlessSector(level?: number): void {
+    const targetLevel = level ?? this.state.endlessSectorLevel;
+    const body = createEndlessBody(targetLevel);
+    this.activeCustomBody = body;
+    for (const cb of this.bodyChangeListeners) cb(body, true);
+    this.emit();
+  }
+
+  pushToast(title: string, detail: string, accent = '#38bdf8'): void {
+    const id = this.toastId++;
+    this.toasts = [...this.toasts.slice(-3), { id, title, detail, accent }];
+    this.emit();
+    if (typeof window !== 'undefined') {
+      setTimeout(() => {
+        this.toasts = this.toasts.filter((t) => t.id !== id);
+        this.emit();
+      }, 4200);
+    }
+  }
+
+  updateTelemetry(patch: Partial<LiveBodyTelemetry>): void {
+    Object.assign(this.telemetry, patch);
+    this.emit();
+  }
+
+  getCurrency(type: CurrencyType): number {
+    return this.state[type];
+  }
+
+  recordBrokenVoxels(materials: MaterialId[], isManual: boolean): number {
+    if (materials.length === 0) return 0;
+    const body = this.getCurrentBody();
+    const comboMult = 1 + this.telemetry.comboHeat * this.stats.maxComboBonus;
+
+    let earnedCredits = 0;
+    for (const mat of materials) {
+      const def = MATERIALS[mat];
+      let val = def.value * body.valueMultiplier * this.stats.valueMultiplier * comboMult;
+      if (mat === MaterialId.AncientRelic) {
+        val *= this.stats.relicValueMultiplier;
+        if (Math.random() < 0.35) {
+          this.grantRelicDrop(body.tier);
+        }
+      }
+      if (Math.random() < this.stats.doubleYieldChance) {
+        val *= 2;
+      }
+      earnedCredits += val;
+      this.state.discoveredMaterials[mat] = (this.state.discoveredMaterials[mat] ?? 0) + 1;
+    }
+
+    const rounded = Math.max(1, Math.round(earnedCredits));
+    this.state.credits += rounded;
+    this.state.totalCreditsEarned += rounded;
+    this.state.totalVoxelsMined += materials.length;
+
+    // Charge Super-Weapon Overdrive bar
+    const chargePerVoxel = isManual ? 0.85 : 0.25;
+    this.telemetry.overdriveCharge = Math.min(
+      100,
+      this.telemetry.overdriveCharge +
+        materials.length * chargePerVoxel * this.stats.overdriveGainMultiplier,
+    );
+
+    if (isManual) {
+      this.telemetry.comboHeat = Math.min(1, this.telemetry.comboHeat + 0.085);
+    }
+
+    this.scheduleSave();
+    this.emit();
+    return rounded;
+  }
+
+  handleCoreShattered(): void {
+    const body = this.getCurrentBody();
+    const shardGain = Math.max(1, Math.round(body.coreShardReward * this.stats.coreBountyMultiplier));
+    const starGain = Math.round(body.starlightReward * this.stats.coreBountyMultiplier);
+
+    this.state.coreShards += shardGain;
+    this.state.starlight += starGain;
+
+    if (body.id.startsWith('endless-')) {
+      this.state.endlessSectorLevel = Math.max(
+        this.state.endlessSectorLevel,
+        parseInt(body.id.replace('endless-', ''), 10) + 1,
+      );
+      this.grantRelicDrop(body.tier);
+    } else if (!body.id.startsWith('custom-')) {
+      if (!this.state.crackedBodyIds.includes(body.id)) {
+        this.state.crackedBodyIds = [...this.state.crackedBodyIds, body.id];
+        this.grantRelicDrop(body.tier);
+      }
+    }
+
+    // Unlock next celestial body in ladder
+    const idx = CELESTIAL_BODIES.findIndex((b) => b.id === body.id);
+    let unlockedNext: CelestialBodyDef | null = null;
+    if (idx >= 0 && idx + 1 < CELESTIAL_BODIES.length) {
+      const next = CELESTIAL_BODIES[idx + 1];
+      if (!this.state.unlockedBodyIds.includes(next.id)) {
+        this.state.unlockedBodyIds = [...this.state.unlockedBodyIds, next.id];
+        unlockedNext = next;
+      }
+    }
+
+    const rewardStr =
+      starGain > 0 ? `+${shardGain} Core Shards & +${starGain} Starlight` : `+${shardGain} Core Shards`;
+    this.pushToast(
+      `CORE SHATTERED — ${body.name.toUpperCase()}`,
+      unlockedNext
+        ? `${rewardStr} • Unlocked ${unlockedNext.name} (${unlockedNext.diameter}³ scale)!`
+        : rewardStr,
+      '#ff3d8b',
+    );
+
+    this.saveNow();
+    this.emit();
+  }
+
+  handleBodyCompleted(): void {
+    const body = this.getCurrentBody();
+    if (!this.state.masteredBodyIds.includes(body.id)) {
+      this.state.masteredBodyIds = [...this.state.masteredBodyIds, body.id];
+      this.recomputeStats();
+      this.pushToast(
+        `100% STRIP-MINED — ${body.name.toUpperCase()}`,
+        `Permanent +${Math.round(body.masteryBonus * 100)}% Ore Value Mastery unlocked!`,
+        '#34d399',
+      );
+    } else {
+      const bonusShards = Math.max(1, Math.round(body.coreShardReward * 0.5 * this.stats.coreBountyMultiplier));
+      this.state.coreShards += bonusShards;
+      this.pushToast(
+        `${body.name.toUpperCase()} CLEARED`,
+        `Full excavation bonus: +${bonusShards} Core Shards`,
+        '#34d399',
+      );
+    }
+    this.saveNow();
+    this.emit();
+  }
+
+  selectBody(bodyId: string, forceRegenerate = true): void {
+    if (!this.state.unlockedBodyIds.includes(bodyId)) return;
+    this.activeCustomBody = null;
+    this.state.currentBodyId = bodyId;
+    const body = getBodyById(bodyId);
+    for (const cb of this.bodyChangeListeners) cb(body, forceRegenerate);
+    this.saveNow();
+    this.emit();
+  }
+
+  isSkillUnlocked(nodeId: string): boolean {
+    const node = SKILL_MAP[nodeId];
+    if (!node) return false;
+    if (node.branch === 'supernova' && !this.canPrestige() && this.state.supernovaCount === 0 && this.state.astralEssence === 0) {
+      return false;
+    }
+    if (node.parents.length === 0) return true;
+    return node.parents.some((p) => (this.state.skills[p] ?? 0) > 0);
+  }
+
+  canAffordSkill(nodeId: string): boolean {
+    const node = SKILL_MAP[nodeId];
+    if (!node) return false;
+    const cur = this.state.skills[nodeId] ?? 0;
+    if (cur >= node.maxLevel) return false;
+    if (!this.isSkillUnlocked(nodeId)) return false;
+    return this.state[node.currency] >= getSkillCost(node, cur);
+  }
+
+  buySkill(nodeId: string, buyMax = false): boolean {
+    const node = SKILL_MAP[nodeId];
+    if (!node || !this.isSkillUnlocked(nodeId)) return false;
+
+    let bought = false;
+    while (true) {
+      const cur = this.state.skills[nodeId] ?? 0;
+      if (cur >= node.maxLevel) break;
+      const cost = getSkillCost(node, cur);
+      if (this.state[node.currency] < cost) break;
+      this.state[node.currency] -= cost;
+      this.state.skills = { ...this.state.skills, [nodeId]: cur + 1 };
+      bought = true;
+      if (!buyMax) break;
+    }
+
+    if (bought) {
+      this.recomputeStats();
+      this.scheduleSave();
+      this.emit();
+    }
+    return bought;
+  }
+
+  canPrestige(): boolean {
+    // Unlocked once Selene (Tier 3) core has been cracked
+    return this.state.crackedBodyIds.includes('selene') || this.state.supernovaCount > 0;
+  }
+
+  getPendingAstralEssence(): number {
+    if (!this.canPrestige()) return 0;
+    const raw =
+      Math.floor(Math.pow(this.state.totalCreditsEarned / 15000, 0.42)) +
+      this.state.crackedBodyIds.length * 2 +
+      Math.floor(this.state.starlight / 4);
+    return Math.max(1, Math.round(raw * this.stats.cosmicCurrencyMultiplier));
+  }
+
+  triggerSupernova(): boolean {
+    if (!this.canPrestige()) return false;
+    const gain = this.getPendingAstralEssence();
+    const keptSupernovaSkills: Record<string, number> = {};
+    for (const node of SKILL_NODES) {
+      if (node.branch === 'supernova' && this.state.skills[node.id]) {
+        keptSupernovaSkills[node.id] = this.state.skills[node.id];
+      }
+    }
+
+    this.state = {
+      ...createDefaultSave(),
+      astralEssence: this.state.astralEssence + gain,
+      supernovaCount: this.state.supernovaCount + 1,
+      skills: keptSupernovaSkills,
+      masteredBodyIds: [...this.state.masteredBodyIds],
+      discoveredMaterials: { ...this.state.discoveredMaterials },
+      ownedRelicIds: [...this.state.ownedRelicIds],
+      equippedRelicIds: [...this.state.equippedRelicIds],
+      endlessSectorLevel: this.state.endlessSectorLevel,
+      settings: { ...this.state.settings },
+    };
+    this.activeCustomBody = null;
+
+    this.recomputeStats();
+    const firstBody = CELESTIAL_BODIES[0];
+    for (const cb of this.bodyChangeListeners) cb(firstBody, true);
+    this.pushToast(
+      'SUPERNOVA COLLAPSE COMPLETE',
+      `Gained +${gain} Astral Essence! Permanent cosmic multipliers increased.`,
+      '#fde047',
+    );
+    this.saveNow();
+    this.emit();
+    return true;
+  }
+
+  exportSaveString(): string {
+    return btoa(unescape(encodeURIComponent(JSON.stringify(this.state))));
+  }
+
+  importSaveString(encoded: string): boolean {
+    try {
+      const json = decodeURIComponent(escape(atob(encoded.trim())));
+      const parsed = JSON.parse(json) as Partial<SaveState>;
+      if (!parsed || typeof parsed.credits !== 'number') return false;
+      this.state = { ...createDefaultSave(), ...parsed };
+      this.recomputeStats();
+      const body = this.getCurrentBody();
+      for (const cb of this.bodyChangeListeners) cb(body, true);
+      this.saveNow();
+      this.emit();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  resetSave(): void {
+    this.state = createDefaultSave();
+    this.recomputeStats();
+    const body = this.getCurrentBody();
+    for (const cb of this.bodyChangeListeners) cb(body, true);
+    this.saveNow();
+    this.emit();
+  }
+
+  private recomputeStats(): void {
+    this.stats = computeEffectiveStats(
+      this.state.skills,
+      this.state.masteredBodyIds,
+      this.state.supernovaCount,
+      this.state.equippedRelicIds,
+      this.telemetry.swarmFrenzyRemaining > 0,
+    );
+  }
+}
+
+export function formatNumber(n: number): string {
+  if (!Number.isFinite(n)) return '0';
+  const abs = Math.abs(n);
+  if (abs < 1000) return Math.floor(n).toString();
+  const units = ['K', 'M', 'B', 'T', 'Qa', 'Qi'];
+  const tier = Math.min(units.length, Math.floor(Math.log10(abs) / 3));
+  const scaled = n / Math.pow(1000, tier);
+  return `${scaled >= 100 ? scaled.toFixed(0) : scaled >= 10 ? scaled.toFixed(1) : scaled.toFixed(2)}${units[tier - 1]}`;
+}

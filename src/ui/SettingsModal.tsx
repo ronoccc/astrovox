@@ -1,0 +1,162 @@
+import React, { useState } from 'react';
+import { Copy, Download, Settings, Trash2, Upload, X } from 'lucide-react';
+import { GameStore } from '../game/GameStore';
+
+interface Props {
+  store: GameStore;
+  onClose: () => void;
+}
+
+export const SettingsModal: React.FC<Props> = ({ store, onClose }) => {
+  const settings = store.getState().settings;
+  const [importText, setImportText] = useState('');
+  const [status, setStatus] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const handleExport = async () => {
+    const str = store.exportSaveString();
+    try {
+      await navigator.clipboard.writeText(str);
+      setStatus('Save string copied to clipboard!');
+    } catch {
+      setImportText(str);
+      setStatus('Save string placed in box below — copy it manually.');
+    }
+  };
+
+  const handleImport = () => {
+    if (!importText.trim()) return;
+    const ok = store.importSaveString(importText);
+    setStatus(ok ? 'Save imported successfully!' : 'Invalid save string.');
+    if (ok) setImportText('');
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-shell" style={{ width: 'min(540px, 94vw)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="modal-title">
+            <Settings size={19} color="#38bdf8" />
+            <span>Settings &amp; Save Manager</span>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close" title="Close">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)' }}>
+              <span>Bloom Glow Intensity</span>
+              <span>{settings.bloomStrength.toFixed(2)}</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1.35}
+              step={0.04}
+              value={settings.bloomStrength}
+              onChange={(e) => store.updateSettings({ bloomStrength: Number(e.target.value) })}
+            />
+          </label>
+
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontFamily: 'var(--font-mono)' }}>
+              <span>Master Audio Volume</span>
+              <span>{Math.round(settings.audioVolume * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={settings.audioVolume}
+              onChange={(e) => store.updateSettings({ audioVolume: Number(e.target.value) })}
+            />
+          </label>
+
+          <label
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
+            <span>Show Performance Telemetry (FPS / Draw Calls / Triangles)</span>
+            <input
+              type="checkbox"
+              checked={settings.showPerfHud}
+              onChange={(e) => store.updateSettings({ showPerfHud: e.target.checked })}
+            />
+          </label>
+
+          <div className="stat-summary-box" style={{ gap: 10 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#cbd5e1' }}>Save Persistence</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                className="buy-btn secondary"
+                style={{ flex: 1, display: 'inline-flex', justifyContent: 'center', gap: 6 }}
+                onClick={handleExport}
+              >
+                <Copy size={14} /> Export Save
+              </button>
+              <button
+                className="buy-btn secondary"
+                style={{ flex: 1, display: 'inline-flex', justifyContent: 'center', gap: 6 }}
+                onClick={handleImport}
+              >
+                <Upload size={14} /> Import Save
+              </button>
+            </div>
+            <textarea
+              className="forge-input"
+              rows={2}
+              placeholder="Paste exported save string here..."
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              style={{ resize: 'none', fontFamily: 'var(--font-mono)', fontSize: 11 }}
+            />
+            {status && <div style={{ fontSize: 11.5, color: '#34d399' }}>{status}</div>}
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4 }}>
+            <button
+              className="buy-btn secondary"
+              style={{
+                borderColor: 'rgba(248, 113, 113, 0.45)',
+                color: '#fca5a5',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+              onClick={() => {
+                if (!confirmReset) {
+                  setConfirmReset(true);
+                } else {
+                  store.resetSave();
+                  setConfirmReset(false);
+                  setStatus('Save reset to fresh start.');
+                }
+              }}
+            >
+              <Trash2 size={14} />
+              {confirmReset ? 'Click Again to Confirm Full Reset' : 'Reset Save'}
+            </button>
+            <button
+              className="buy-btn secondary"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              onClick={() => {
+                store.saveNow();
+                setStatus('Saved to localStorage!');
+              }}
+            >
+              <Download size={14} /> Save Now
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
