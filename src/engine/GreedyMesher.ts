@@ -18,11 +18,12 @@ interface MeshAccumulator {
   normals: number[];
   uvs: number[];
   colors: number[];
+  aos: number[];
   indices: number[];
 }
 
 function createAccumulator(): MeshAccumulator {
-  return { positions: [], normals: [], uvs: [], colors: [], indices: [] };
+  return { positions: [], normals: [], uvs: [], colors: [], aos: [], indices: [] };
 }
 
 function buildGeometry(acc: MeshAccumulator): THREE.BufferGeometry | null {
@@ -32,12 +33,13 @@ function buildGeometry(acc: MeshAccumulator): THREE.BufferGeometry | null {
   geom.setAttribute('normal', new THREE.Float32BufferAttribute(acc.normals, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(acc.uvs, 2));
   geom.setAttribute('color', new THREE.Float32BufferAttribute(acc.colors, 3));
+  geom.setAttribute('aAO', new THREE.Float32BufferAttribute(acc.aos, 1));
   geom.setIndex(acc.indices);
   geom.computeBoundingSphere();
   return geom;
 }
 
-const AO_CURVE = [0.48, 0.68, 0.85, 1.0];
+const AO_CURVE = [0.34, 0.56, 0.78, 1.0];
 const FACE_SHADE = [0.88, 0.88, 1.0, 0.72, 0.94, 0.82]; // +X, -X, +Y, -Y, +Z, -Z
 
 function vertexAO(side1: number, side2: number, corner: number): number {
@@ -265,8 +267,9 @@ export function buildChunkMesh(chunk: VoxelChunk, getVoxel: VoxelGetter): ChunkM
 
             const aos =
               def.shaderGroup === 'crystal' || def.shaderGroup === 'gem'
-                ? [0.85 + ao0 * 0.15, 0.85 + ao1 * 0.15, 0.85 + ao2 * 0.15, 0.85 + ao3 * 0.15]
+                ? [0.8 + ao0 * 0.2, 0.8 + ao1 * 0.2, 0.8 + ao2 * 0.2, 0.8 + ao3 * 0.2]
                 : [ao0, ao1, ao2, ao3];
+            acc.aos.push(aos[0], aos[1], aos[2], aos[3]);
             acc.colors.push(
               r * aos[0], g * aos[0], b * aos[0],
               r * aos[1], g * aos[1], b * aos[1],

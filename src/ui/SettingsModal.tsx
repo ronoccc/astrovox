@@ -101,6 +101,23 @@ export const SettingsModal: React.FC<Props> = ({ store, onClose }) => {
               cursor: 'pointer',
             }}
           >
+            <span>Screen-Space Ambient Occlusion (GTAO)</span>
+            <input
+              type="checkbox"
+              checked={settings.enableAO}
+              onChange={(e) => store.updateSettings({ enableAO: e.target.checked })}
+            />
+          </label>
+
+          <label
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
             <span>Soft Voxel Self-Shadows (PCF Shadows)</span>
             <input
               type="checkbox"

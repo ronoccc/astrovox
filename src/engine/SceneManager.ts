@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CelestialBodyDef } from '../game/CelestialBodies';
@@ -31,6 +32,7 @@ export class SceneManager {
 
   private readonly renderer: THREE.WebGLRenderer;
   private readonly composer: EffectComposer;
+  private readonly gtaoPass: GTAOPass;
   private readonly bloomPass: UnrealBloomPass;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -143,9 +145,31 @@ export class SceneManager {
     // Procedural Space Rim-Light Environment Map so PBR rock ridges & clearcoat crystals catch specular glints
     this.scene.environment = this.createSpaceEnvMap();
 
-    // Post-processing pipeline with subtle, high-threshold HDR UnrealBloomPass
+    // Post-processing pipeline: Render -> Ground Truth Ambient Occlusion (GTAO) -> Subtle HDR Bloom -> Output
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+
+    this.gtaoPass = new GTAOPass(this.scene, this.camera, w, h);
+    this.gtaoPass.output = GTAOPass.OUTPUT.Default;
+    this.gtaoPass.blendIntensity = 0.72;
+    this.gtaoPass.updateGtaoMaterial({
+      radius: 1.6,
+      distanceExponent: 1.4,
+      thickness: 1.5,
+      scale: 1.1,
+      samples: 12,
+    });
+    this.gtaoPass.updatePdMaterial({
+      lumaPhi: 10,
+      depthPhi: 2,
+      normalPhi: 3,
+      radius: 8,
+      radiusExponent: 2,
+      rings: 2,
+      samples: 12,
+    });
+    this.composer.addPass(this.gtaoPass);
+
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.32, 1.05);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -268,6 +292,7 @@ export class SceneManager {
       this.syncDroneFleet();
       const s = this.store.getState().settings;
       this.bloomPass.strength = s.bloomStrength * 0.45;
+      this.gtaoPass.enabled = s.enableAO;
       this.keyLight.castShadow = s.enableShadows;
       this.renderer.shadowMap.enabled = s.enableShadows;
       audioManager.setVolume(s.audioVolume);
@@ -275,6 +300,7 @@ export class SceneManager {
     // Apply initial persisted settings
     const initSettings = this.store.getState().settings;
     this.bloomPass.strength = initSettings.bloomStrength * 0.45;
+    this.gtaoPass.enabled = initSettings.enableAO;
     this.keyLight.castShadow = initSettings.enableShadows;
     this.renderer.shadowMap.enabled = initSettings.enableShadows;
     audioManager.setVolume(initSettings.audioVolume);
@@ -565,6 +591,11 @@ export class SceneManager {
     this.keyLight.shadow.camera.near = 10;
     this.keyLight.shadow.camera.far = Math.max(320, shadowSpan * 6);
     this.keyLight.shadow.camera.updateProjectionMatrix();
+
+    // Scale GTAO radius gently with celestial body size so crevices stay deep on both meteoroids and stars
+    this.gtaoPass.updateGtaoMaterial({
+      radius: Math.max(1.4, Math.min(8.0, body.radius * 0.18)),
+    });
 
     // Position true 1:1 Tier-1 Pebble-7 reference sphere beside Tier 2+ bodies so scale jumps feel monumental!
     if (body.diameter >= 15) {
@@ -930,6 +961,7 @@ export class SceneManager {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
+    this.gtaoPass.setSize(w, h);
     this.bloomPass.setSize(w, h);
   };
 
@@ -1559,6 +1591,7 @@ export class SceneManager {
     this.particles.dispose();
     this.drones.dispose();
     this.mothership.dispose();
+    this.gtaoPass.dispose();
     this.composer.dispose();
     this.renderer.dispose();
     if (dom.parentElement === this.container) {

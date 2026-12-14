@@ -23,6 +23,7 @@ export interface GameSettings {
   audioVolume: number;
   showPerfHud: boolean;
   enableShadows: boolean;
+  enableAO: boolean;
   autoCollapse: boolean;
   autoOverdrive: boolean;
   autoSmelt: boolean;
@@ -157,6 +158,7 @@ function createDefaultSave(): SaveState {
       audioVolume: 0.35,
       showPerfHud: false,
       enableShadows: true,
+      enableAO: true,
       autoCollapse: false,
       autoOverdrive: false,
       autoSmelt: false,
@@ -294,6 +296,7 @@ export class GameStore {
           audioVolume: parsed.settings?.audioVolume ?? 0.35,
           showPerfHud: parsed.settings?.showPerfHud ?? false,
           enableShadows: parsed.settings?.enableShadows ?? true,
+          enableAO: parsed.settings?.enableAO ?? true,
           autoCollapse: parsed.settings?.autoCollapse ?? false,
           autoOverdrive: parsed.settings?.autoOverdrive ?? false,
           autoSmelt: parsed.settings?.autoSmelt ?? false,

@@ -12,6 +12,7 @@ const GLSL_NOISE_LIB = /* glsl */ `
 varying vec3 vVoxelPos;
 varying vec3 vVoxelFaceNormal;
 varying vec3 vWorldViewPos;
+varying float vVoxelAO;
 
 vec3 hash33(vec3 p) {
   p = vec3(
@@ -109,15 +110,18 @@ function injectBaseVertex(shader: THREE.WebGLProgramParametersWithUniforms): voi
     .replace(
       '#include <common>',
       `#include <common>
+      attribute float aAO;
       varying vec3 vVoxelPos;
       varying vec3 vVoxelFaceNormal;
-      varying vec3 vWorldViewPos;`,
+      varying vec3 vWorldViewPos;
+      varying float vVoxelAO;`,
     )
     .replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
       vVoxelPos = position;
       vVoxelFaceNormal = normal;
+      vVoxelAO = aAO;
       vec4 wp = modelMatrix * vec4(position, 1.0);
       vWorldViewPos = cameraPosition - wp.xyz;`,
     );
@@ -227,9 +231,9 @@ export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE
       .replace(
         '#include <color_fragment>',
         `#if defined( USE_COLOR )
-          // Dark charred volcanic crust plates (independent of bright lava vColor)
+          // Dark charred volcanic crust plates with full voxel crevice AO
           float rockN = fbm3(vVoxelPos * 1.4);
-          diffuseColor.rgb = vec3(0.09 + rockN * 0.08, 0.08 + rockN * 0.07, 0.085 + rockN * 0.07);
+          diffuseColor.rgb = vec3(0.09 + rockN * 0.08, 0.08 + rockN * 0.07, 0.085 + rockN * 0.07) * vVoxelAO;
         #endif`,
       )
       .replace(
@@ -269,7 +273,7 @@ export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE
         '#include <color_fragment>',
         `#if defined( USE_COLOR )
           float rNoise = fbm3(vVoxelPos * 1.5);
-          diffuseColor.rgb = vec3(0.11 + rNoise * 0.11, 0.12 + rNoise * 0.11, 0.14 + rNoise * 0.12);
+          diffuseColor.rgb = vec3(0.11 + rNoise * 0.11, 0.12 + rNoise * 0.11, 0.14 + rNoise * 0.12) * vVoxelAO;
         #endif`,
       )
       .replace(
