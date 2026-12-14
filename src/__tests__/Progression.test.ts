@@ -86,8 +86,10 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.equipRelic(relicId)).toBe(true);
     expect(store.getState().equippedRelicIds).toContain(relicId);
 
-    // Mining charges Overdrive and allows consuming it; super-weapon hits do not self-refund
-    store.recordBrokenVoxels(Array(80).fill(MaterialId.IronOre), true, true);
+    // Mining charges Overdrive sublinearly per strike and allows consuming it; super-weapon hits do not self-refund
+    for (let i = 0; i < 65; i++) {
+      store.recordBrokenVoxels(Array(4).fill(MaterialId.IronOre), true, true);
+    }
     expect(store.telemetry.overdriveCharge).toBeGreaterThanOrEqual(50);
     expect(store.consumeOverdrive(50)).toBe(true);
     const afterConsume = store.telemetry.overdriveCharge;

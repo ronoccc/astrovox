@@ -1105,13 +1105,11 @@ export class GameStore {
     }
 
     // Charge Super-Weapon Overdrive bar (disabled for Super-Weapon strikes to prevent infinite self-refund)
+    // Sublinear sqrt scaling prevents AoE volume (r^3) from filling Overdrive instantaneously in mid/late game
     if (chargeOverdrive) {
-      const chargePerVoxel = isManual ? 0.85 : 0.25;
-      this.telemetry.overdriveCharge = Math.min(
-        100,
-        this.telemetry.overdriveCharge +
-          materials.length * chargePerVoxel * this.stats.overdriveGainMultiplier,
-      );
+      const chargePerStrike = isManual ? 0.42 : 0.08;
+      const gain = Math.sqrt(materials.length) * chargePerStrike * this.stats.overdriveGainMultiplier;
+      this.telemetry.overdriveCharge = Math.min(100, this.telemetry.overdriveCharge + gain);
     }
 
     if (isManual) {

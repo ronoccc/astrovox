@@ -872,11 +872,12 @@ export class SceneManager {
     this.triggerHitStop(0.055, -1.6);
 
     if (kind === 'solar_lance') {
-      // Bore a deep focused plasma trench without cheesing straight through giant planetary cores in one shot
+      // Bore a focused plasma trench toward the core without overlapping-sphere damage stacking
       const dir = new THREE.Vector3().subVectors(hit.point, this.camera.position).normalize();
-      const pierceLen = Math.min(26, Math.ceil(body.diameter * 0.52));
-      const lanceRadius = Math.max(1.8, stats.miningRadius * 1.15);
-      const lanceDmg = stats.beamDamage * 4.5 * giantMult;
+      const pierceLen = Math.min(18, Math.ceil(body.diameter * 0.38));
+      const lanceRadius = Math.max(1.4, Math.min(4.2, stats.miningRadius * 0.95));
+      const lanceDmg = stats.beamDamage * 2.8 * giantMult;
+      const stepSize = Math.max(1.5, lanceRadius * 1.25);
 
       let totalBroken = 0;
       let totalCred = 0;
@@ -888,13 +889,13 @@ export class SceneManager {
       this.particles.spawnShockwave(hit.point, hit.normal, 0xffe45e, lanceRadius * 2.5);
       this.particles.spawnSparks(hit.point, 24, 0xffe45e);
 
-      for (let step = 0; step <= pierceLen; step += Math.max(1, Math.floor(lanceRadius * 0.7))) {
+      for (let step = 0; step <= pierceLen; step += stepSize) {
         const px = Math.round(hit.x + dir.x * step);
         const py = Math.round(hit.y + dir.y * step);
         const pz = Math.round(hit.z + dir.z * step);
         const res = this.world.excavate(px, py, pz, lanceRadius, lanceDmg, {
-          coreDamageMult: stats.coreDamageMultiplier * 1.6,
-          hardnessPenetration: Math.min(0.85, stats.hardnessPenetration + 0.2),
+          coreDamageMult: stats.coreDamageMultiplier * 1.2,
+          hardnessPenetration: Math.min(0.8, stats.hardnessPenetration + 0.1),
         });
         if (res.broken.length > 0) {
           totalBroken += res.broken.length;
@@ -922,11 +923,11 @@ export class SceneManager {
     }
 
     if (kind === 'antimatter_bomb') {
-      const bombRadius = Math.max(4.0, Math.min(16, stats.miningRadius * 2.4 + 2.5));
-      const bombDmg = stats.beamDamage * 14 * giantMult;
+      const bombRadius = Math.max(3.2, Math.min(9.5, stats.miningRadius * 1.55 + 1.6));
+      const bombDmg = stats.beamDamage * 6.5 * giantMult;
       const res = this.world.excavate(hit.x, hit.y, hit.z, bombRadius, bombDmg, {
-        coreDamageMult: stats.coreDamageMultiplier * 1.5,
-        hardnessPenetration: Math.min(0.88, stats.hardnessPenetration + 0.25),
+        coreDamageMult: stats.coreDamageMultiplier * 1.1,
+        hardnessPenetration: Math.min(0.82, stats.hardnessPenetration + 0.12),
       });
 
       this.particles.spawnShockwave(hit.point, hit.normal, 0xc084fc, bombRadius * 2.4);
@@ -1429,7 +1430,7 @@ export class SceneManager {
           audioManager.playWeakpointHit(this.weakpointChain);
           this.particles.spawnShockwave(prevWp, hit.normal, 0xfde047, wpRadius * 2.2);
           this.particles.spawnSparks(prevWp, 20, 0xfde047);
-          this.store.telemetry.overdriveCharge = Math.min(100, this.store.telemetry.overdriveCharge + 14);
+          this.store.telemetry.overdriveCharge = Math.min(100, this.store.telemetry.overdriveCharge + 4);
 
           if (wpRes.broken.length > 0) {
             const wpCred = this.store.recordBrokenVoxels(
@@ -1498,6 +1499,9 @@ export class SceneManager {
             const vbCred = this.store.recordBrokenVoxels(
               vBlast.broken.map((b) => b.material),
               true,
+              true,
+              'manualBeam',
+              'volatile',
             );
             this.emitScreenPopup(vPos, `VOLATILE +${formatNumber(vbCred)}`, '#ff7b29', true);
           }
@@ -2097,6 +2101,7 @@ export class SceneManager {
           this.store.recordBrokenVoxels(
             res.broken.map((b) => b.material),
             false,
+            this.store.telemetry.swarmFrenzyRemaining <= 0,
           );
           const first = res.broken[0];
           this.particles.spawnVoxelBurst(
