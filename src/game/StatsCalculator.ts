@@ -97,12 +97,8 @@ export function computeEffectiveStats(
     alloyPrestige += (r.bonus.prestigeYieldMult ?? 0) * count;
   }
 
-  // Layer 2 (Singularity) & Layer 3 (Ascension) Cosmic Multipliers
-  const singCount = ext.singularityCount ?? 0;
-  const ascCount = ext.ascensionCount ?? 0;
-  const singGlobalMult = (1 + perk('sing_power') * 2.5) * (1 + singCount * 0.75);
-  const ascGlobalMult = Math.pow(4, perk('asc_godmode')) * Math.pow(2.5, ascCount);
-  const deepCosmicMult = singGlobalMult * ascGlobalMult;
+  // Layer 1 Supernova Prestige is the sole prestige layer; keep deepCosmicMult = 1 for legacy save compatibility
+  const deepCosmicMult = 1;
 
   let msDmgBonus = 0;
   let msValBonus = 0;
@@ -149,7 +145,7 @@ export function computeEffectiveStats(
   const qntWarp = lv('qnt_warp');
 
   const astralGlobalMult =
-    (1 + supSpark * 0.65 + supernovaCount * 0.25) * (1 + lv('qnt_void_siphon') * 0.4);
+    (1 + supSpark * 0.85 + supernovaCount * 0.4) * (1 + lv('qnt_void_siphon') * 0.45);
   const overclockMult = 1 + qntOverclock * 0.06;
 
   // Mastery bonus from 100% strip-mined bodies
@@ -160,21 +156,21 @@ export function computeEffectiveStats(
     if (def) masteryBonusSum += def.masteryBonus * masteryMultAmp;
   }
 
-  // Excavation (smooth, earned early scaling — radius scales gently since volume is r^3!)
+  // Excavation (snappy early hold-beam feel; AoE radius scales smoothly since volume is r^3)
   const beamDamage =
-    1.6 *
-    (1 + genesis * 0.12) *
-    (1 + lv('exc_power') * 0.18) *
-    (1 + lv('exc_overcharge') * 0.16) *
-    (1 + lv('exc_planetcracker') * 0.35) *
-    (1 + lv('exc_stellar_beam') * 0.55) *
+    2.0 *
+    (1 + genesis * 0.15) *
+    (1 + lv('exc_power') * 0.2) *
+    (1 + lv('exc_overcharge') * 0.18) *
+    (1 + lv('exc_planetcracker') * 0.4) *
+    (1 + lv('exc_stellar_beam') * 0.6) *
     (1 + relBeamMult) *
     (1 + alloyBeam) *
     (1 + msDmgBonus) *
     astralGlobalMult *
     deepCosmicMult;
 
-  const beamTickRate = (4.2 + lv('exc_rate') * 0.65) * overclockMult;
+  const beamTickRate = (5.0 + lv('exc_rate') * 0.65) * overclockMult;
   const miningRadius =
     1.0 +
     lv('exc_radius') * 0.32 +
@@ -182,12 +178,10 @@ export function computeEffectiveStats(
     lv('exc_stellar_beam') * 0.5 +
     supAperture * 0.45 +
     relRadiusAdd +
-    alloyRad +
-    perk('sing_retain') * 1.2 +
-    perk('asc_prism') * 2.0;
+    alloyRad;
 
-  const critMultiplier = 2.2 + lv('exc_crit') * 0.45 + relCritAdd;
-  const critRadiusBonus = 0.35 + lv('exc_crit') * 0.12;
+  const critMultiplier = 2.0 + lv('exc_crit') * 0.45 + relCritAdd;
+  const critRadiusBonus = 0.25 + lv('exc_crit') * 0.12;
   const hardnessPenetration = Math.min(0.75, lv('exc_penetration') * 0.035);
   const chainFractureChance = Math.min(0.88, lv('exc_chain') * 0.07);
   const deepBoreDepth = Math.floor(lv('exc_bore') * 1.0);
@@ -218,8 +212,8 @@ export function computeEffectiveStats(
   // Refinery & Economy
   const flareMult = solarFlareActive ? 2.0 : 1.0;
   const valueMultiplier =
-    (1 + genesis * 0.1) *
-    (1 + lv('ref_value') * 0.14) *
+    (1 + genesis * 0.12) *
+    (1 + lv('ref_value') * 0.15) *
     (1 + lv('ref_alchemist') * 0.4) *
     (1 + masteryBonusSum) *
     (1 + relValMult) *
@@ -234,9 +228,7 @@ export function computeEffectiveStats(
   const relicBoost = lv('ref_relics');
   const relicValueMultiplier = 1 + lv('ref_relics') * 0.35;
   const maxComboBonus = lv('ref_combo') * 0.09;
-  const cosmicCurrencyMultiplier =
-    (1 + supNova * 0.55 + alloyPrestige + perk('sing_astral') * 1.5) *
-    Math.pow(2, perk('asc_godmode'));
+  const cosmicCurrencyMultiplier = 1 + supNova * 0.55 + alloyPrestige;
   const coreBountyMultiplier =
     (1 + lv('ref_bounty') * 0.25 + qntWarp * 0.12) * cosmicCurrencyMultiplier;
 
@@ -253,42 +245,30 @@ export function computeEffectiveStats(
   const gravitySiphonPerPercent = lv('core_singularity') * 0.01;
 
   // Quantum & Gravity
-  const prismaticRicochets = lv('qnt_prisma') + relPrisma + perk('asc_prism') * 2;
+  const prismaticRicochets = lv('qnt_prisma') + relPrisma;
   const vortexLv = lv('qnt_vortex');
   const vortexUnlocked = vortexLv > 0;
   const vortexInterval = Math.max(2.5, 9.0 - vortexLv * 0.7);
   const vortexRadius = 1.8 + vortexLv * 0.45;
-  const temporalEchoChance = Math.min(0.92, lv('qnt_echo') * 0.055 + relEcho + perk('asc_prism') * 0.15);
+  const temporalEchoChance = Math.min(0.92, lv('qnt_echo') * 0.055 + relEcho);
   const offlineEfficiency = 0.5 + qntWarp * 0.2;
   const giantDamageMultiplier = 1 + lv('qnt_collapse') * 0.45;
   const overdriveGainMultiplier =
     (1 + relOverdrive + lv('exc_overcharge') * 0.15 + lv('qnt_void_siphon') * 0.35) *
     (solarFlareActive ? 2.0 : 1.0);
 
-  // Deep Progression Derived Stats
+  // Derived Progression Stats
   const rawOreYieldMultiplier =
-    (1 +
-      lv('ref_raw_yield') * 0.2 +
-      lv('ref_alchemist') * 0.35 +
-      lv('sup_fleet_warp') * 0.4 +
-      (hasResearch('res_auto_smelt') ? 0.2 : 0)) *
-    Math.pow(3, perk('asc_refinery'));
-  const maxFleetShips =
-    2 +
-    alloyFleetCap +
-    lv('auto_fleet_docks') +
-    lv('sup_fleet_warp') +
-    (hasResearch('res_fleet_command') ? 2 : 0) +
-    perk('sing_fleet') * 3;
+    1 + lv('ref_raw_yield') * 0.2 + lv('ref_alchemist') * 0.35 + lv('sup_fleet_warp') * 0.4;
+  const maxFleetShips = 2 + alloyFleetCap + lv('auto_fleet_docks') + lv('sup_fleet_warp');
   const fleetOutputMultiplier =
-    (1 +
-      lv('auto_fleet_docks') * 0.25 +
-      lv('auto_hivemind') * 0.4 +
-      (hasResearch('res_fleet_command') ? 0.5 : 0)) *
-    (hasResearch('res_quantum_fleets') ? 2.5 : 1) *
-    (1 + perk('sing_fleet') * 1.0) *
-    Math.pow(3, perk('asc_refinery'));
-  const singularityYieldMultiplier = Math.pow(2, perk('asc_godmode')) * (1 + alloyPrestige * 0.5);
+    1 +
+    lv('auto_fleet_docks') * 0.25 +
+    lv('auto_hivemind') * 0.4 +
+    lv('sup_fleet_warp') * 0.45 +
+    (hasResearch('res_quantum_fleets') ? 1.5 : 0);
+  const singularityYieldMultiplier = 1 + alloyPrestige * 0.5;
+  void perk;
 
   return {
     beamDamage,

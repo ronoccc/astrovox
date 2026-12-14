@@ -191,6 +191,7 @@ export function instantiateProceduralArchetype(
     moonletCount,
     ringTilt,
     traits,
+    rareVeinBonus: mutator.rareVeinBonus ?? 0,
     hasRing: archetype.hasRing || addRing,
     ringInnerRadius: archetype.ringInnerRadius ?? Math.round(radius * 1.28),
     ringOuterRadius: archetype.ringOuterRadius ?? Math.round(radius * 1.5),

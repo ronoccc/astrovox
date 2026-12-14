@@ -25,7 +25,8 @@ export function generateCelestialBody(
   const coreR = body.coreRadius;
   const seed = body.seed;
 
-  const veinThreshold = Math.max(0.66, 0.8 - rareVeinBoost * 0.015);
+  const effectiveRareVeinBoost = rareVeinBoost + (body.rareVeinBonus ?? 0);
+  const veinThreshold = Math.max(0.62, 0.8 - effectiveRareVeinBoost * 0.015);
   const relicThreshold = Math.max(0.9, 0.962 - relicBoost * 0.008);
   const morph = body.morphology ?? 'sphere';
   const biome: BodyBiomeOverlay = body.biomeOverlay ?? 'native';
@@ -357,13 +358,21 @@ export function generateCelestialBody(
           const tilt = body.ringTilt ?? 0;
           const wave = Math.round(Math.sin(a * 0.04) * 0.8 + b * Math.sin(tilt));
           const mat =
-            body.id === 'cryon-ix'
-              ? ringDensity > 0.76
-                ? MaterialId.ExoticQuartz
-                : MaterialId.CryoIce
-              : ringDensity > 0.74
-                ? MaterialId.DarkMatter
-                : MaterialId.DysonHull;
+            body.tier <= 4
+              ? ringDensity > 0.74
+                ? MaterialId.CopperOre
+                : MaterialId.Silicate
+              : body.tier <= 8
+                ? ringDensity > 0.74
+                  ? MaterialId.GoldOre
+                  : MaterialId.Silicate
+                : body.tier <= 12
+                  ? ringDensity > 0.76
+                    ? MaterialId.ExoticQuartz
+                    : MaterialId.CryoIce
+                  : ringDensity > 0.74
+                    ? MaterialId.DarkMatter
+                    : MaterialId.DysonHull;
 
           if (vertical) {
             setVoxel(a, b, wave, mat);
@@ -456,7 +465,7 @@ function pickStratumMaterial(
       if (crystalNoise > 0.75) return MaterialId.AmethystOre;
       if (veinNoise > veinThreshold + 0.01) return MaterialId.CopperOre;
       if (veinNoise > veinThreshold - 0.08) return MaterialId.IronOre;
-      return macro < 0.44 ? MaterialId.Basalt : MaterialId.Regolith;
+      return macro < 0.35 ? MaterialId.Silicate : MaterialId.Regolith;
     }
 
     case 'vesta-iv':

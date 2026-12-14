@@ -107,6 +107,63 @@ export const SettingsModal: React.FC<Props> = ({ store, onClose }) => {
             />
           </label>
 
+          {store.hasAutoOverdriveUnlocked() && (
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                fontSize: 13,
+                cursor: 'pointer',
+              }}
+            >
+              <span>Auto-Overdrive (Fire Super-Weapon at 100%)</span>
+              <input
+                type="checkbox"
+                checked={settings.autoOverdrive}
+                onChange={(e) => store.updateSettings({ autoOverdrive: e.target.checked })}
+              />
+            </label>
+          )}
+
+          {store.hasAutoAdvanceUnlocked() && (
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                fontSize: 13,
+                cursor: 'pointer',
+              }}
+            >
+              <span>Auto-Advance (Warp to Highest Unlocked World on Collapse)</span>
+              <input
+                type="checkbox"
+                checked={settings.autoAdvanceBody}
+                onChange={(e) => store.updateSettings({ autoAdvanceBody: e.target.checked })}
+              />
+            </label>
+          )}
+
+          {store.hasAutoBuySkillsUnlocked() && (
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                fontSize: 13,
+                cursor: 'pointer',
+              }}
+            >
+              <span>Auto-Buy Affordable Credit Skills</span>
+              <input
+                type="checkbox"
+                checked={settings.autoBuySkills}
+                onChange={(e) => store.updateSettings({ autoBuySkills: e.target.checked })}
+              />
+            </label>
+          )}
+
           <label
             style={{
               display: 'flex',

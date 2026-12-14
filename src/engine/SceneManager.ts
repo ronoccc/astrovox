@@ -104,6 +104,8 @@ export class SceneManager {
   private minDistance = 5;
   private maxDistance = 60;
   private autoRotate = true;
+  private modalOpen = false;
+  private dustSpriteTexture: THREE.Texture | null = null;
   private shakeIntensity = 0;
 
   // Input state
@@ -568,11 +570,27 @@ export class SceneManager {
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    if (!this.dustSpriteTexture) {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+        g.addColorStop(0, 'rgba(255,255,255,1)');
+        g.addColorStop(0.45, 'rgba(255,255,255,0.45)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 64, 64);
+      }
+      this.dustSpriteTexture = new THREE.CanvasTexture(c);
+    }
     const mat = new THREE.PointsMaterial({
       color: body.atmosphereColor,
-      size: Math.max(0.45, body.radius * 0.032),
+      map: this.dustSpriteTexture,
+      size: Math.max(0.55, body.radius * 0.038),
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.55,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -712,15 +730,18 @@ export class SceneManager {
 
     if (bestHit) {
       this.weakpointPos = new THREE.Vector3(bestHit.x + 0.5, bestHit.y + 0.5, bestHit.z + 0.5);
-      this.weakpointGroup.position.copy(this.weakpointPos);
+      // Offset visual indicator outward along surface normal so it sits clearly proud of the rock
+      this.weakpointGroup.position
+        .copy(this.weakpointPos)
+        .addScaledVector(bestHit.normal, 0.85);
       this.weakpointGroup.visible = true;
       this.weakpointLife = 13.5;
-      this.particles.spawnShockwave(this.weakpointPos, bestHit.normal, 0xfde047, 2.6);
+      this.particles.spawnShockwave(this.weakpointGroup.position, bestHit.normal, 0xfde047, 2.6);
     }
   }
 
   private getFramingDistance(radius: number): number {
-    const base = Math.max(15, radius * 2.95);
+    const base = Math.max(16.5, radius * 3.15);
     // Pull back gently on portrait mobile viewports so the planet fits comfortably between HUD bars
     const portraitBoost =
       this.camera.aspect < 1 ? Math.min(1.85, 1.06 / Math.max(0.46, this.camera.aspect)) : 1;
@@ -744,6 +765,13 @@ export class SceneManager {
     this.autoRotate = enabled;
   }
 
+  setModalOpen(open: boolean): void {
+    this.modalOpen = open;
+    if (open) {
+      this.isMiningHeld = false;
+    }
+  }
+
   resetCamera(): void {
     const body = this.store.getCurrentBody();
     this.targetTheta = 0.65;
@@ -765,13 +793,13 @@ export class SceneManager {
   triggerSuperWeapon(kind: 'solar_lance' | 'antimatter_bomb' | 'swarm_frenzy'): boolean {
     if (!getUnlockedFeatures(this.store.getState()).overdrive) return false;
     const costs = { solar_lance: 50, antimatter_bomb: 75, swarm_frenzy: 100 };
-    if (!this.store.consumeOverdrive(costs[kind])) return false;
 
     const stats = this.store.getStats();
     const body = this.store.getCurrentBody();
-    const giantMult = body.tier >= 5 ? stats.giantDamageMultiplier : 1;
+    const giantMult = body.tier >= 7 ? stats.giantDamageMultiplier : 1;
 
     if (kind === 'swarm_frenzy') {
+      if (!this.store.consumeOverdrive(costs[kind])) return false;
       this.store.setSwarmFrenzyRemaining(10);
       audioManager.playCoreShatter();
       this.store.pushToast(
@@ -782,8 +810,10 @@ export class SceneManager {
       return true;
     }
 
+    // Validate target hit BEFORE consuming Overdrive so missed activations never waste charge
     const hit = this.currentHover ?? this.world.findSurfaceTarget(true);
     if (!hit) return false;
+    if (!this.store.consumeOverdrive(costs[kind])) return false;
     this.mothership.triggerRecoil(0.75);
     this.addTrauma(0.55);
     this.triggerHitStop(0.055, -1.6);
@@ -818,6 +848,7 @@ export class SceneManager {
           totalCred += this.store.recordBrokenVoxels(
             res.broken.map((b) => b.material),
             true,
+            false,
           );
         }
         if (res.coreShatteredNow) coreHitNow = true;
@@ -854,6 +885,7 @@ export class SceneManager {
         const cred = this.store.recordBrokenVoxels(
           res.broken.map((b) => b.material),
           true,
+          false,
         );
         this.emitScreenPopup(hit.point, `ANTIMATTER +${formatNumber(cred)}`, '#c084fc', true);
       }
@@ -880,16 +912,16 @@ export class SceneManager {
     this.blackHoleGroup.scale.setScalar(0.01);
 
     // Salvage partial credits if collapsing leftover outer shell after cracking the core
-    if (!isFullClear && this.world.remainingVoxels > 0) {
+    if (!isFullClear && this.world.remainingVoxels > 0 && !body.isSandbox) {
       const leftover = this.world.remainingVoxels;
       const salvage = Math.max(
         5,
         Math.round(leftover * body.valueMultiplier * this.store.getStats().valueMultiplier * 0.35),
       );
-      this.store.recordBrokenVoxels(Array(Math.min(25, leftover)).fill(MaterialId.Regolith), false);
+      const granted = this.store.grantDirectCredits(salvage);
       this.store.pushToast(
         `BLACK HOLE COLLAPSE — ${body.name.toUpperCase()}`,
-        `Singularity vacuumed ${formatNumber(leftover)} remaining voxels (+${formatNumber(salvage)} salvage)!`,
+        `Singularity vacuumed ${formatNumber(leftover)} remaining voxels (+${formatNumber(granted)} salvage)!`,
         '#c084fc',
       );
     }
@@ -964,8 +996,7 @@ export class SceneManager {
         this.store.launchCustomBody(body);
       } else {
         const s = this.store.getState();
-        const shouldAdvance =
-          s.settings.autoAdvanceBody && s.completedResearch.includes('res_auto_warp');
+        const shouldAdvance = s.settings.autoAdvanceBody && this.store.hasAutoAdvanceUnlocked();
         const nextId = shouldAdvance ? this.store.getHighestUnlockedBodyId() : body.id;
         // Generate a fresh procedural variant within the archetype on every respawn!
         this.store.selectBody(nextId, true, nextId === body.id);
@@ -1055,11 +1086,11 @@ export class SceneManager {
         return;
       }
 
-      // Immediate crit burst strike on click when ready
+      // Focused crit burst strike on click when ready
       const hit = this.raycastFromPointer();
       this.currentHover = hit;
       if (hit && this.critCooldown <= 0) {
-        this.critCooldown = 0.34;
+        this.critCooldown = 0.55;
         this.performManualStrike(hit, true);
       }
     }
@@ -1192,7 +1223,7 @@ export class SceneManager {
   private performManualStrike(hit: VoxelHit, isCrit: boolean): void {
     const stats = this.store.getStats();
     const body = this.store.getCurrentBody();
-    const giantMult = body.tier >= 5 ? stats.giantDamageMultiplier : 1;
+    const giantMult = body.tier >= 7 ? stats.giantDamageMultiplier : 1;
     const siphonMult = 1 + this.world.getCompletionRatio() * 100 * stats.gravitySiphonPerPercent;
     const isEcho = stats.temporalEchoChance > 0 && Math.random() < stats.temporalEchoChance;
     const dmg =
@@ -1235,6 +1266,13 @@ export class SceneManager {
         }
         if (ric.coreShatteredNow) this.onCoreShatteredFX();
         if (ric.bodyCompletedNow) this.onBodyFinished();
+      }
+    }
+
+    if (res.broken.length === 0) {
+      audioManager.playHitTick();
+      if (isCrit) {
+        this.emitScreenPopup(hit.point, 'CRIT!', '#fde047', true);
       }
     }
 
@@ -1539,6 +1577,7 @@ export class SceneManager {
   }
 
   private updateCosmicEvents(dt: number, body: CelestialBodyDef): void {
+    if (this.modalOpen) return;
     // Update active event countdown
     if (this.activeEventTimer > 0) {
       this.activeEventTimer -= dt;
@@ -1746,7 +1785,7 @@ export class SceneManager {
         this.vortexTimer = qStats.vortexInterval;
         const target = this.world.findSurfaceTarget(true);
         if (target) {
-          const giantMult = body.tier >= 5 ? qStats.giantDamageMultiplier : 1;
+          const giantMult = body.tier >= 7 ? qStats.giantDamageMultiplier : 1;
           const vRes = this.world.excavate(
             target.x,
             target.y,
@@ -1844,7 +1883,7 @@ export class SceneManager {
       const st = this.store.getState();
       if (
         st.settings.autoOverdrive &&
-        st.completedResearch.includes('res_auto_overdrive') &&
+        this.store.hasAutoOverdriveUnlocked() &&
         this.store.telemetry.overdriveCharge >= 100 &&
         !this.implosionActive
       ) {
@@ -1901,8 +1940,12 @@ export class SceneManager {
         frenzyActive: this.store.telemetry.swarmFrenzyRemaining > 0,
       },
       (strike) => {
+        const droneGiantMult = body.tier >= 7 ? stats.giantDamageMultiplier : 1;
+        const droneSiphonMult =
+          1 + this.world.getCompletionRatio() * 100 * stats.gravitySiphonPerPercent;
+        const effectiveDroneDmg = strike.damage * droneGiantMult * droneSiphonMult;
         this.particles.spawnSparks(strike.point, 3, 0xffa94d);
-        const res = this.world.excavate(strike.x, strike.y, strike.z, strike.radius, strike.damage, {
+        const res = this.world.excavate(strike.x, strike.y, strike.z, strike.radius, effectiveDroneDmg, {
           coreDamageMult: stats.coreDamageMultiplier,
           hardnessPenetration: stats.hardnessPenetration,
         });
@@ -1945,19 +1988,21 @@ export class SceneManager {
     this.renderer.info.reset();
     this.composer.render();
 
-    // Sample live performance telemetry every ~300ms
-    this.perfSampleFrames++;
-    this.perfSampleAccum += dt;
-    if (this.perfSampleAccum >= 0.3) {
-      const avgDt = this.perfSampleAccum / this.perfSampleFrames;
-      this.store.updatePerfTelemetry({
-        fps: Math.round(1 / Math.max(0.001, avgDt)),
-        frameTimeMs: Number((avgDt * 1000).toFixed(1)),
-        drawCalls: this.renderer.info.render.calls,
-        triangles: this.renderer.info.render.triangles,
-      });
-      this.perfSampleFrames = 0;
-      this.perfSampleAccum = 0;
+    // Sample live performance telemetry every ~300ms ONLY when Perf HUD is visible
+    if (this.store.getState().settings.showPerfHud) {
+      this.perfSampleFrames++;
+      this.perfSampleAccum += dt;
+      if (this.perfSampleAccum >= 0.3) {
+        const avgDt = this.perfSampleAccum / this.perfSampleFrames;
+        this.store.updatePerfTelemetry({
+          fps: Math.round(1 / Math.max(0.001, avgDt)),
+          frameTimeMs: Number((avgDt * 1000).toFixed(1)),
+          drawCalls: this.renderer.info.render.calls,
+          triangles: this.renderer.info.render.triangles,
+        });
+        this.perfSampleFrames = 0;
+        this.perfSampleAccum = 0;
+      }
     }
   };
 

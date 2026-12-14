@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Crown, Globe, Lock, RefreshCw, X } from 'lucide-react';
+import { CheckCircle2, Crown, Globe, Lock, Minus, Plus, RefreshCw, Rocket, X } from 'lucide-react';
 import { CELESTIAL_BODIES } from '../game/CelestialBodies';
+import { getUnlockedFeatures } from '../game/FeatureUnlocks';
 import { GALAXIES } from '../game/GalaxyProgression';
 import { formatNumber, GameStore } from '../game/GameStore';
 
@@ -11,6 +12,9 @@ interface Props {
 
 export const StarmapModal: React.FC<Props> = ({ store, onClose }) => {
   const state = store.getState();
+  const stats = store.getStats();
+  const unlockedFeatures = getUnlockedFeatures(state);
+  const assignedTotal = store.getAssignedFleetCount();
   const current = store.getCurrentBody();
   const [selectedGalaxy, setSelectedGalaxy] = useState<number>(current.galaxyIndex ?? 0);
   const maxDiameter = CELESTIAL_BODIES[CELESTIAL_BODIES.length - 1].diameter;
@@ -33,10 +37,37 @@ export const StarmapModal: React.FC<Props> = ({ store, onClose }) => {
         </div>
 
         <div className="modal-body">
-          <p style={{ margin: '0 0 12px', fontSize: 13, color: '#94a3b8' }}>
-            All 16 celestial archetypes across 4 Galaxies use the exact same{' '}
-            <strong style={{ color: '#34d399' }}>1×1×1 base voxel unit</strong> (`9` to `195` voxels diameter).
-          </p>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+              margin: '0 0 12px',
+              fontSize: 13,
+              color: '#94a3b8',
+            }}
+          >
+            <span>
+              16 celestial worlds across 4 Galaxies (each Galaxy boosts Credits &amp; Core Shard yields).
+            </span>
+            {unlockedFeatures.fleetInStarmap && (
+              <span
+                className="tier-badge"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  background: 'rgba(56, 189, 248, 0.16)',
+                  borderColor: 'rgba(56, 189, 248, 0.45)',
+                  color: '#7dd3fc',
+                }}
+              >
+                <Rocket size={12} /> Idle Fleet: {assignedTotal} / {stats.maxFleetShips} Ships
+              </span>
+            )}
+          </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
             {GALAXIES.map((g) => (
@@ -157,7 +188,46 @@ export const StarmapModal: React.FC<Props> = ({ store, onClose }) => {
                     </span>
                   </div>
 
-                  <div style={{ marginTop: 'auto', paddingTop: 4 }}>
+                  <div style={{ marginTop: 'auto', paddingTop: 4, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {unlocked && unlockedFeatures.fleetInStarmap && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          padding: '4px 8px',
+                          borderRadius: 8,
+                          background: 'rgba(15, 23, 42, 0.55)',
+                          border: '1px solid rgba(148, 163, 184, 0.2)',
+                          fontSize: 11,
+                          fontFamily: 'var(--font-mono)',
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#94a3b8' }}>
+                          <Rocket size={12} color="#38bdf8" /> Fleet: {state.fleetAssignments[body.id] ?? 0}
+                        </span>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            className="icon-btn"
+                            style={{ width: 24, height: 24 }}
+                            disabled={(state.fleetAssignments[body.id] ?? 0) <= 0}
+                            onClick={() => store.assignFleetShip(body.id, -1)}
+                            title="Recall 1 Fleet Ship"
+                          >
+                            <Minus size={12} />
+                          </button>
+                          <button
+                            className="icon-btn"
+                            style={{ width: 24, height: 24 }}
+                            disabled={assignedTotal >= stats.maxFleetShips}
+                            onClick={() => store.assignFleetShip(body.id, 1)}
+                            title="Assign 1 Fleet Ship to mine passively"
+                          >
+                            <Plus size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {unlocked ? (
                       <button
                         className="buy-btn"

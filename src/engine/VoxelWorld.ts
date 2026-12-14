@@ -253,7 +253,7 @@ export class VoxelWorld {
     let hitCore = false;
 
     const bodyHardness = this.currentBody?.hardnessMultiplier ?? 1;
-    const pen = Math.min(0.75, options.hardnessPenetration ?? 0);
+    const pen = Math.min(0.9, options.hardnessPenetration ?? 0);
     const coreMult = options.coreDamageMult ?? 1;
     const rCeil = Math.max(0, Math.ceil(radius - 0.5));
     const rSq = radius * radius;

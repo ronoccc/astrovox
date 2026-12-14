@@ -147,17 +147,39 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-shell constellation-shell" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
+        <div className="modal-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div className="modal-title">
             <Sparkles size={19} color="#38bdf8" />
             <span>Constellation Skill Tree</span>
             <span className="modal-subtitle">
-              Drag to pan • Scroll or pinch to zoom • Tap a star to inspect or upgrade
+              Drag to pan • Scroll to zoom • Click a star to upgrade
             </span>
           </div>
-          <button className="icon-btn" onClick={onClose} title="Close">
-            <X size={18} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div className="modal-currency-bar">
+              <span className="modal-currency-pill" style={{ color: '#38bdf8' }}>
+                ● {formatNumber(state.credits)} Credits
+              </span>
+              {(state.coreShards > 0 || state.crackedBodyIds.length > 0) && (
+                <span className="modal-currency-pill" style={{ color: '#ff3d8b' }}>
+                  ● {formatNumber(state.coreShards)} Shards
+                </span>
+              )}
+              {(state.starlight > 0 || state.unlockedBodyIds.includes('halley-x')) && (
+                <span className="modal-currency-pill" style={{ color: '#c084fc' }}>
+                  ★ {formatNumber(state.starlight)} Starlight
+                </span>
+              )}
+              {(state.astralEssence > 0 || state.supernovaCount > 0 || store.canPrestige()) && (
+                <span className="modal-currency-pill" style={{ color: '#fde047' }}>
+                  ☀ {formatNumber(state.astralEssence)} Astral
+                </span>
+              )}
+            </div>
+            <button className="icon-btn" onClick={onClose} title="Close">
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <div className="constellation-layout">
@@ -379,6 +401,24 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
                         >
                           {lv}/{node.maxLevel}
                         </text>
+                        <text
+                          x={0}
+                          y={r + 30}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontFamily="Inter, system-ui, sans-serif"
+                          fontSize={10.5}
+                          fontWeight={600}
+                          fill={isSelected ? '#ffffff' : unlocked ? '#cbd5e1' : '#64748b'}
+                          style={{
+                            pointerEvents: 'none',
+                            paintOrder: 'stroke',
+                            stroke: 'rgba(5, 8, 20, 0.92)',
+                            strokeWidth: 3.5,
+                          }}
+                        >
+                          {node.name.length > 18 ? `${node.name.slice(0, 17)}…` : node.name}
+                        </text>
                       </g>
                     );
                   })}
@@ -439,7 +479,12 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
                 </div>
                 <div className="stat-line">
                   <span>Beam Damage</span>
-                  <span>{formatNumber(stats.beamDamage)} / tick</span>
+                  <span>
+                    {stats.beamDamage < 100
+                      ? stats.beamDamage.toFixed(1)
+                      : formatNumber(stats.beamDamage)}{' '}
+                    / tick
+                  </span>
                 </div>
                 <div className="stat-line">
                   <span>Mining Radius</span>

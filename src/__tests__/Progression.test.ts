@@ -51,12 +51,12 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.getState().coreShards).toBeGreaterThan(0);
   });
 
-  it('triggers Supernova prestige cleanly after cracking Terravox', () => {
+  it('triggers Supernova prestige cleanly after cracking Selene (Tier 5)', () => {
     const store = new GameStore();
     expect(store.canPrestige()).toBe(false);
 
-    // Progress through Galaxy I & II up to Terravox (Tier 7)
-    for (const id of ['pebble-7', 'vesta-iv', 'ceres-minor', 'halley-x', 'selene', 'io-ignis', 'terravox']) {
+    // Progress through Galaxy I & Selene (Tier 5)
+    for (const id of ['pebble-7', 'vesta-iv', 'ceres-minor', 'halley-x', 'selene']) {
       store.selectBody(id);
       store.handleCoreShattered();
     }
@@ -70,6 +70,8 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.getState().astralEssence).toBe(pending);
     expect(store.getState().currentBodyId).toBe('pebble-7');
     expect(store.getState().credits).toBe(0);
+    expect(store.hasAutoOverdriveUnlocked()).toBe(true);
+    expect(store.hasAutoAdvanceUnlocked()).toBe(true);
   });
 
   it('drops & equips Relic Modules, charges Overdrive, and launches Custom & Endless bodies', () => {
@@ -84,12 +86,15 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.equipRelic(relicId)).toBe(true);
     expect(store.getState().equippedRelicIds).toContain(relicId);
 
-    // Mining charges Overdrive and allows consuming it
-    store.recordBrokenVoxels(Array(80).fill(MaterialId.IronOre), true);
+    // Mining charges Overdrive and allows consuming it; super-weapon hits do not self-refund
+    store.recordBrokenVoxels(Array(80).fill(MaterialId.IronOre), true, true);
     expect(store.telemetry.overdriveCharge).toBeGreaterThanOrEqual(50);
     expect(store.consumeOverdrive(50)).toBe(true);
+    const afterConsume = store.telemetry.overdriveCharge;
+    store.recordBrokenVoxels(Array(50).fill(MaterialId.IronOre), true, false);
+    expect(store.telemetry.overdriveCharge).toBeCloseTo(afterConsume, 5);
 
-    // Custom Forge & Endless Sector
+    // Custom Forge is sandbox-only (0 progression rewards) & Endless Sector scales beyond Tier 16
     const custom = createCustomBody({
       name: 'Test Forge',
       diameter: 25,
@@ -97,9 +102,13 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
       theme: 'crystal',
       seed: 12345,
     });
+    expect(custom.isSandbox).toBe(true);
     store.launchCustomBody(custom);
     expect(store.getCurrentBody().name).toBe('Test Forge');
     expect(store.getCurrentBody().diameter).toBe(25);
+    const credBeforeSandbox = store.getState().credits;
+    expect(store.recordBrokenVoxels(Array(10).fill(MaterialId.DiamondOre), true)).toBe(0);
+    expect(store.getState().credits).toBe(credBeforeSandbox);
 
     const endless = createEndlessBody(3);
     expect(endless.tier).toBe(19);
@@ -119,63 +128,36 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.getStats().valueMultiplier).toBeCloseTo(beforeFlare * 2, 4);
   });
 
-  it('supports Refinery Smelting, Multi-Planet Fleets, Procedural Variants & Layer 2/3 Prestige', () => {
+  it('supports Idle Fleets without Tier-1 Dark Matter exploit and Procedural Variants', () => {
     const store = new GameStore();
 
-    // Mine Iron Ore to stock Raw Ore and smelt Reinforced Ferrium (80 Iron)
-    store.recordBrokenVoxels(Array(85).fill(MaterialId.IronOre), true);
-    expect(store.getState().rawOres.iron).toBeGreaterThanOrEqual(80);
-    const dmgBefore = store.getStats().beamDamage;
-    expect(store.smeltAlloy('alloy_ferrium')).toBe(true);
-    expect(store.getStats().beamDamage).toBeGreaterThan(dmgBefore);
-
-    // Multi-Planet Idle Fleet assignment & background harvest tick
+    // Multi-Planet Idle Fleet assignment & background harvest tick (excludes CoreMatter -> darkMatter!)
     expect(store.assignFleetShip('pebble-7', 1)).toBe(true);
     const credBefore = store.getState().credits;
     store.tickBackgroundSystems(5);
     expect(store.getState().credits).toBeGreaterThan(credBefore);
+    expect(store.getState().rawOres.darkMatter).toBe(0);
 
     // Procedural variant generation within Pebble-7 archetype
     store.selectBody('pebble-7', true, true);
     const variantBody = store.getCurrentBody();
     expect(variantBody.name).not.toBe('Pebble-7');
     expect(variantBody.diameter).toBeGreaterThanOrEqual(7);
-
-    // Layer 2 Singularity (3 Supernovas) & Layer 3 Ascension (3 Singularities)
-    for (const id of ['pebble-7', 'vesta-iv', 'ceres-minor', 'halley-x', 'selene', 'io-ignis', 'terravox']) {
-      store.selectBody(id);
-      store.handleCoreShattered();
-    }
-    expect(store.triggerSupernova()).toBe(true);
-    expect(store.triggerSupernova()).toBe(true);
-    expect(store.triggerSupernova()).toBe(true);
-    expect(store.canSingularity()).toBe(true);
-    expect(store.triggerGalacticSingularity()).toBe(true);
-    expect(store.getState().singularityCores).toBeGreaterThan(0);
-    expect(store.buyCosmicPerk('sing_power')).toBe(true);
-
-    // 3 Singularities unlock Layer 3 Cosmic Ascension
-    expect(store.triggerGalacticSingularity()).toBe(true);
-    expect(store.triggerGalacticSingularity()).toBe(true);
-    expect(store.canAscend()).toBe(true);
-    expect(store.triggerCosmicAscension()).toBe(true);
-    expect(store.getState().ascensionShards).toBeGreaterThan(0);
   });
 
-  it('progressively unlocks UI features from a clean minimal start', () => {
+  it('progressively unlocks streamlined UI features from a clean minimal start', () => {
     const store = new GameStore();
     const start = getUnlockedFeatures(store.getState());
     expect(start.skillTree).toBe(false);
     expect(start.starmap).toBe(false);
     expect(start.overdrive).toBe(false);
-    expect(start.refinery).toBe(false);
-    expect(start.fleet).toBe(false);
-    expect(start.research).toBe(false);
+    expect(start.codex).toBe(false);
     expect(start.forge).toBe(false);
 
-    // Mining 120+ credits unlocks Skill Tree first
-    store.recordBrokenVoxels(Array(22).fill(MaterialId.IronOre), true);
+    // Mining 80+ credits unlocks Skill Tree immediately ready to afford Genesis Lv 1
+    store.recordBrokenVoxels(Array(14).fill(MaterialId.IronOre), true);
     expect(getUnlockedFeatures(store.getState()).skillTree).toBe(true);
+    expect(store.canAffordSkill('genesis')).toBe(true);
     expect(getUnlockedFeatures(store.getState()).starmap).toBe(false);
 
     // Cracking Pebble-7 unlocks Starmap (Overdrive & Relics wait for Tier 2!)

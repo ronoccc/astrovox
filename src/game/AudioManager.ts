@@ -116,8 +116,20 @@ export class AudioManager {
     }
   }
 
+  private lastHitTickTime = 0;
+
   setBeamActive(_active: boolean): void {
     // No-op: continuous hum removed
+  }
+
+  /** Subtle tactile crackle when damaging tough voxels before they shatter */
+  playHitTick(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.dryBus) return;
+    const now = ctx.currentTime;
+    if (now - this.lastHitTickTime < 0.13) return;
+    this.lastHitTickTime = now;
+    this.playFilteredNoise(ctx, now, 0.032, 'bandpass', 1800, 950, 2.2, 0.045, false);
   }
 
   private playFilteredNoise(

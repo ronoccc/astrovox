@@ -1,6 +1,7 @@
 import { CELESTIAL_BODIES, CelestialBodyDef, getBodyById } from './CelestialBodies';
 import { createEndlessBody } from './CustomBodyForge';
 import {
+  GALAXIES,
   instantiateProceduralArchetype,
   materialToRawOre,
   RawOreKey,
@@ -241,12 +242,20 @@ export class GameStore {
     if (elapsedSec < 30 || totalDrones <= 0) return;
 
     const body = this.getCurrentBody();
+    if (body.isSandbox) return;
+    const galaxyValMult = GALAXIES[body.galaxyIndex]?.valueMult ?? 1;
+    const powerFactor = Math.max(
+      0.15,
+      Math.min(2.5, (this.stats.droneDamage * 2.5) / Math.max(1, body.hardnessMultiplier)),
+    );
     const estCreditsPerSec =
       totalDrones *
       this.stats.droneFireRate *
       body.valueMultiplier *
+      galaxyValMult *
       this.stats.valueMultiplier *
-      2.2 *
+      powerFactor *
+      1.8 *
       this.stats.offlineEfficiency;
 
     const earned = Math.max(1, Math.round(estCreditsPerSec * elapsedSec));
@@ -406,38 +415,65 @@ export class GameStore {
 
   /**
    * 1-second background simulation tick:
-   * - Runs Multi-Planet Idle Fleets (credits, raw ores, periodic core shards)
-   * - Completes timed Research Projects
-   * - Runs unlocked Automation (Auto-Smelt, Auto-Buy Credit Skills)
+   * - Runs Multi-Planet Idle Fleets (hardness-scaled credits & raw ores; no CoreMatter exploit)
+   * - Runs unlocked QoL Automation (Auto-Smelt, Auto-Buy Credit Skills via Supernova/Mastery)
    */
+  hasAutoOverdriveUnlocked(): boolean {
+    return this.state.masteredBodyIds.length >= 1 || this.state.supernovaCount >= 1;
+  }
+
+  hasAutoSmeltUnlocked(): boolean {
+    return this.state.supernovaCount >= 1 || (this.state.skills['sup_fleet_warp'] ?? 0) >= 1;
+  }
+
+  hasAutoBuySkillsUnlocked(): boolean {
+    return this.state.supernovaCount >= 1 || (this.state.skills['sup_fleet_warp'] ?? 0) >= 1;
+  }
+
+  hasAutoAdvanceUnlocked(): boolean {
+    return this.state.supernovaCount >= 1 || (this.state.skills['sup_fleet_warp'] ?? 0) >= 1;
+  }
+
   tickBackgroundSystems(dtSec: number): void {
     let dirty = false;
 
-    // 1. Multi-Planet Idle Fleet background mining
+    // 1. Multi-Planet Idle Fleet background mining (scaled by rig power vs. body hardness)
     const totalShips = this.getAssignedFleetCount();
     if (totalShips > 0) {
       let fleetCredits = 0;
       for (const [bodyId, ships] of Object.entries(this.state.fleetAssignments)) {
         if (ships <= 0) continue;
         const b = getBodyById(bodyId);
-        const rate = ships * b.valueMultiplier * this.stats.valueMultiplier * this.stats.fleetOutputMultiplier * 2.5 * dtSec;
+        const galaxyValMult = GALAXIES[b.galaxyIndex]?.valueMult ?? 1;
+        const powerFactor = Math.max(
+          0.15,
+          Math.min(2.5, (this.stats.droneDamage * 2.5) / Math.max(1, b.hardnessMultiplier)),
+        );
+        const rate =
+          ships *
+          b.valueMultiplier *
+          galaxyValMult *
+          this.stats.valueMultiplier *
+          this.stats.fleetOutputMultiplier *
+          powerFactor *
+          2.2 *
+          dtSec;
         fleetCredits += rate;
 
-        // Harvest raw ores from each assigned body's signature materials
-        const oreGain = ships * 0.45 * this.stats.rawOreYieldMultiplier * this.stats.fleetOutputMultiplier * dtSec;
+        // Harvest raw ores from each assigned body's signature materials (exclude CoreMatter & AncientRelic!)
+        const oreGain =
+          ships *
+          0.45 *
+          this.stats.rawOreYieldMultiplier *
+          this.stats.fleetOutputMultiplier *
+          powerFactor *
+          dtSec;
         for (const mat of b.primaryMaterials) {
+          if (mat === MaterialId.CoreMatter || mat === MaterialId.AncientRelic) continue;
           const oreKey = materialToRawOre(mat);
           if (oreKey) {
             this.state.rawOres[oreKey] = (this.state.rawOres[oreKey] ?? 0) + oreGain;
           }
-        }
-
-        // Quantum Fleet Link periodically extracts Core Shards from assigned bodies
-        if (
-          this.state.completedResearch.includes('res_quantum_fleets') &&
-          Math.random() < 0.08 * ships * dtSec
-        ) {
-          this.state.coreShards += Math.max(1, Math.round(b.coreShardReward * 0.15));
         }
       }
       if (fleetCredits >= 1) {
@@ -448,26 +484,8 @@ export class GameStore {
       }
     }
 
-    // 2. Active Research Lab timer
-    if (this.state.activeResearch && Date.now() >= this.state.activeResearch.endsAt) {
-      const pid = this.state.activeResearch.projectId;
-      const def = RESEARCH_MAP[pid];
-      this.state.activeResearch = null;
-      if (!this.state.completedResearch.includes(pid)) {
-        this.state.completedResearch = [...this.state.completedResearch, pid];
-        if (def) {
-          this.pushToast(`RESEARCH COMPLETE — ${def.name.toUpperCase()}`, def.effectText, '#38bdf8');
-        }
-        this.recomputeStats();
-      }
-      dirty = true;
-    }
-
-    // 3. Automation: Auto-Smelt
-    if (
-      this.state.settings.autoSmelt &&
-      this.state.completedResearch.includes('res_auto_smelt')
-    ) {
+    // 2. Automation: Auto-Smelt (unlocked via Supernova)
+    if (this.state.settings.autoSmelt && this.hasAutoSmeltUnlocked()) {
       for (const r of ALLOY_RECIPES) {
         if (this.canSmeltAlloy(r.id)) {
           this.smeltAlloy(r.id);
@@ -476,11 +494,8 @@ export class GameStore {
       }
     }
 
-    // 4. Automation: Auto-Buy Credit Constellation Skills
-    if (
-      this.state.settings.autoBuySkills &&
-      this.state.completedResearch.includes('res_auto_skills')
-    ) {
+    // 3. Automation: Auto-Buy Credit Constellation Skills (unlocked via Supernova)
+    if (this.state.settings.autoBuySkills && this.hasAutoBuySkillsUnlocked()) {
       for (const node of SKILL_NODES) {
         if (node.currency === 'credits' && this.canAffordSkill(node.id)) {
           this.buySkill(node.id, false);
@@ -846,15 +861,31 @@ export class GameStore {
     return this.state[type];
   }
 
-  recordBrokenVoxels(materials: MaterialId[], isManual: boolean): number {
+  grantDirectCredits(amount: number): number {
+    const body = this.getCurrentBody();
+    if (body.isSandbox) return 0;
+    const rounded = Math.max(0, Math.round(amount));
+    if (rounded <= 0) return 0;
+    this.state.credits += rounded;
+    this.state.totalCreditsEarned += rounded;
+    this.checkMilestones();
+    this.scheduleSave();
+    this.emit();
+    return rounded;
+  }
+
+  recordBrokenVoxels(materials: MaterialId[], isManual: boolean, chargeOverdrive = true): number {
     if (materials.length === 0) return 0;
     const body = this.getCurrentBody();
+    if (body.isSandbox) return 0;
+    const galaxyValMult = GALAXIES[body.galaxyIndex]?.valueMult ?? 1;
     const comboMult = 1 + this.telemetry.comboHeat * this.stats.maxComboBonus;
 
     let earnedCredits = 0;
     for (const mat of materials) {
       const def = MATERIALS[mat];
-      let val = def.value * body.valueMultiplier * this.stats.valueMultiplier * comboMult;
+      let val =
+        def.value * body.valueMultiplier * galaxyValMult * this.stats.valueMultiplier * comboMult;
       if (mat === MaterialId.AncientRelic) {
         val *= this.stats.relicValueMultiplier;
         if (Math.random() < 0.35) {
@@ -878,13 +909,15 @@ export class GameStore {
     this.state.totalCreditsEarned += rounded;
     this.state.totalVoxelsMined += materials.length;
 
-    // Charge Super-Weapon Overdrive bar
-    const chargePerVoxel = isManual ? 0.85 : 0.25;
-    this.telemetry.overdriveCharge = Math.min(
-      100,
-      this.telemetry.overdriveCharge +
-        materials.length * chargePerVoxel * this.stats.overdriveGainMultiplier,
-    );
+    // Charge Super-Weapon Overdrive bar (disabled for Super-Weapon strikes to prevent infinite self-refund)
+    if (chargeOverdrive) {
+      const chargePerVoxel = isManual ? 0.85 : 0.25;
+      this.telemetry.overdriveCharge = Math.min(
+        100,
+        this.telemetry.overdriveCharge +
+          materials.length * chargePerVoxel * this.stats.overdriveGainMultiplier,
+      );
+    }
 
     if (isManual) {
       this.telemetry.comboHeat = Math.min(1, this.telemetry.comboHeat + 0.085);
@@ -898,8 +931,23 @@ export class GameStore {
 
   handleCoreShattered(): void {
     const body = this.getCurrentBody();
-    const shardGain = Math.max(1, Math.round(body.coreShardReward * this.stats.coreBountyMultiplier));
-    const starGain = Math.round(body.starlightReward * this.stats.coreBountyMultiplier);
+    if (body.isSandbox) {
+      this.pushToast(
+        `SANDBOX CORE SHATTERED — ${body.name.toUpperCase()}`,
+        'Custom Forge bodies are sandbox-only (no progression rewards).',
+        '#94a3b8',
+      );
+      this.emit();
+      return;
+    }
+    const galaxyShardMult = GALAXIES[body.galaxyIndex]?.shardMult ?? 1;
+    const shardGain = Math.max(
+      1,
+      Math.round(body.coreShardReward * galaxyShardMult * this.stats.coreBountyMultiplier),
+    );
+    const starGain = Math.round(
+      body.starlightReward * galaxyShardMult * this.stats.coreBountyMultiplier,
+    );
 
     this.state.coreShards += shardGain;
     this.state.starlight += starGain;
@@ -947,6 +995,7 @@ export class GameStore {
 
   handleBodyCompleted(): void {
     const body = this.getCurrentBody();
+    if (body.isSandbox) return;
     if (!this.state.masteredBodyIds.includes(body.id)) {
       this.state.masteredBodyIds = [...this.state.masteredBodyIds, body.id];
       this.recomputeStats();
@@ -956,7 +1005,11 @@ export class GameStore {
         '#34d399',
       );
     } else {
-      const bonusShards = Math.max(1, Math.round(body.coreShardReward * 0.5 * this.stats.coreBountyMultiplier));
+      const galaxyShardMult = GALAXIES[body.galaxyIndex]?.shardMult ?? 1;
+      const bonusShards = Math.max(
+        1,
+        Math.round(body.coreShardReward * 0.5 * galaxyShardMult * this.stats.coreBountyMultiplier),
+      );
       this.state.coreShards += bonusShards;
       this.pushToast(
         `${body.name.toUpperCase()} CLEARED`,
@@ -1025,8 +1078,8 @@ export class GameStore {
   }
 
   canPrestige(): boolean {
-    // Layer 1 Supernova unlocks once Terravox (Tier 5) core has been cracked
-    return this.state.crackedBodyIds.includes('terravox') || this.state.supernovaCount > 0;
+    // Supernova Prestige unlocks once Selene (Tier 5) core has been cracked
+    return this.state.crackedBodyIds.includes('selene') || this.state.supernovaCount > 0;
   }
 
   getPendingAstralEssence(): number {

@@ -1,17 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Award,
   Bomb,
   BookOpen,
   Compass,
   Eye,
   Flame,
-  FlaskConical,
   Gem,
   Globe,
   Hammer,
   RefreshCw,
-  Rocket,
   RotateCw,
   Settings,
   Sparkles,
@@ -27,14 +24,10 @@ import { SKILL_NODES } from '../game/SkillTreeData';
 export type HudModalKind =
   | 'skills'
   | 'starmap'
-  | 'bloxicon'
+  | 'codex'
   | 'prestige'
   | 'relics'
   | 'forge'
-  | 'milestones'
-  | 'refinery'
-  | 'fleet'
-  | 'research'
   | 'settings';
 
 interface Props {
@@ -119,8 +112,8 @@ export const HudOverlay: React.FC<Props> = ({
               <span className="tier-badge">
                 {body.id.startsWith('endless-')
                   ? `ENDLESS Ω-${body.tier - 16}`
-                  : body.id.startsWith('custom-')
-                    ? 'CUSTOM FORGE'
+                  : body.isSandbox
+                    ? 'SANDBOX'
                     : `TIER ${body.tier} / ${CELESTIAL_BODIES.length}`}
               </span>
             </div>
@@ -148,10 +141,6 @@ export const HudOverlay: React.FC<Props> = ({
             )}
 
             <div className="scale-meter">
-              <div className="scale-row">
-                <span>Base Voxel Unit</span>
-                <span className="scale-unit-pill">1×1×1 = 1m³ (Fixed)</span>
-              </div>
               <div className="scale-row">
                 <span>Body Diameter</span>
                 <span>
@@ -191,12 +180,12 @@ export const HudOverlay: React.FC<Props> = ({
 
         {/* Center Core & Excavation Progress */}
         <div className="glass-panel hud-center-top">
-          <div className="bar-block">
+          <div className="bar-block" title="Core shatters automatically when reduced to 20% or less">
             <div className="bar-header">
               <span style={{ color: '#ff3d8b', fontWeight: 700 }}>
                 {tel.coreShattered ? 'CORE SHATTERED ✓' : 'PLANETARY CORE'}
               </span>
-              <span>{tel.coreShattered ? '0%' : `${corePct.toFixed(0)}%`}</span>
+              <span>{tel.coreShattered ? '0%' : `${corePct.toFixed(0)}% (Shatters ≤20%)`}</span>
             </div>
             <div className="bar-track">
               <div
@@ -312,60 +301,96 @@ export const HudOverlay: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Bottom Area: Overdrive Bar + Main Dock */}
+      {/* Bottom Area: Onboarding Goal + Overdrive/Active Bar + Main Dock */}
       <div className="hud-bottom-stack">
-        {/* Overdrive Super-Weapon Strip (revealed once Overdrive unlocks) */}
-        {unlocked.overdrive && (
+        {/* First-60s Onboarding Goal */}
+        {!unlocked.skillTree && (
           <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <div className="glass-panel overdrive-bar">
-              <div className="overdrive-meter">
-                <Zap size={14} color="#fde047" />
-                <div style={{ flex: 1 }}>
-                  <div className="bar-header" style={{ fontSize: 10 }}>
-                    <span style={{ color: '#fde047' }}>OVERDRIVE</span>
-                    <span>{Math.floor(charge)}%</span>
-                  </div>
-                  <div className="bar-track" style={{ height: 5 }}>
-                    <div
-                      className="bar-fill"
-                      style={{
-                        width: `${charge}%`,
-                        background: 'linear-gradient(90deg, #fb923c, #fde047)',
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <button
-                className={`overdrive-btn ${charge >= 50 ? 'ready' : ''}`}
-                disabled={charge < 50}
-                onClick={() => onTriggerSuperWeapon('solar_lance')}
-                title="Pierce straight through the planet (50% Overdrive • Key 1)"
-              >
-                <Zap size={13} /> Solar Lance <span className="overdrive-key-hint">[1]</span>
-              </button>
-              <button
-                className={`overdrive-btn ${charge >= 75 ? 'ready' : ''}`}
-                disabled={charge < 75}
-                onClick={() => onTriggerSuperWeapon('antimatter_bomb')}
-                title="Detonate massive antimatter crater (75% Overdrive • Key 2)"
-              >
-                <Bomb size={13} /> Antimatter <span className="overdrive-key-hint">[2]</span>
-              </button>
-              <button
-                className={`overdrive-btn ${charge >= 100 ? 'ready' : ''}`}
-                disabled={charge < 100}
-                onClick={() => onTriggerSuperWeapon('swarm_frenzy')}
-                title="3x Drone Fire Rate & 2x Drone Damage for 10s (100% Overdrive • Key 3)"
-              >
-                <Flame size={13} /> Frenzy <span className="overdrive-key-hint">[3]</span>
-              </button>
+            <div className="glass-panel onboarding-goal-pill">
+              <Sparkles size={14} color="#38bdf8" />
+              <span>
+                Mine glowing ore veins to reach <strong>80 Credits</strong> &amp; unlock{' '}
+                <strong>Constellation Upgrades</strong> ({formatNumber(state.totalCreditsEarned)} / 80)
+              </span>
             </div>
           </div>
         )}
 
-        {/* Bottom Dock Row */}
+        {/* Active Abilities Bar: Overdrive Super-Weapons + X-Ray Scanner */}
+        {(unlocked.overdrive || stats.xrayUnlocked) && (
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <div className="glass-panel overdrive-bar">
+              {unlocked.overdrive && (
+                <>
+                  <div className="overdrive-meter">
+                    <Zap size={14} color="#fde047" />
+                    <div style={{ flex: 1 }}>
+                      <div className="bar-header" style={{ fontSize: 10 }}>
+                        <span style={{ color: '#fde047' }}>OVERDRIVE</span>
+                        <span>{Math.floor(charge)}%</span>
+                      </div>
+                      <div className="bar-track" style={{ height: 5 }}>
+                        <div
+                          className="bar-fill"
+                          style={{
+                            width: `${charge}%`,
+                            background: 'linear-gradient(90deg, #fb923c, #fde047)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    className={`overdrive-btn ${charge >= 50 ? 'ready' : ''}`}
+                    disabled={charge < 50}
+                    onClick={() => onTriggerSuperWeapon('solar_lance')}
+                    title="Pierce straight through the planet (50% Overdrive • Key 1)"
+                  >
+                    <Zap size={13} /> Solar Lance <span className="overdrive-key-hint">[1]</span>
+                  </button>
+                  <button
+                    className={`overdrive-btn ${charge >= 75 ? 'ready' : ''}`}
+                    disabled={charge < 75}
+                    onClick={() => onTriggerSuperWeapon('antimatter_bomb')}
+                    title="Detonate massive antimatter crater (75% Overdrive • Key 2)"
+                  >
+                    <Bomb size={13} /> Antimatter <span className="overdrive-key-hint">[2]</span>
+                  </button>
+                  <button
+                    className={`overdrive-btn ${charge >= 100 ? 'ready' : ''}`}
+                    disabled={charge < 100}
+                    onClick={() => onTriggerSuperWeapon('swarm_frenzy')}
+                    title="3x Drone Fire Rate & 2x Drone Damage for 10s (100% Overdrive • Key 3)"
+                  >
+                    <Flame size={13} /> Frenzy <span className="overdrive-key-hint">[3]</span>
+                  </button>
+                </>
+              )}
+
+              {stats.xrayUnlocked && (
+                <button
+                  className={`overdrive-btn ${tel.xrayCooldown <= 0 || tel.xrayRemaining > 0 ? 'ready' : ''}`}
+                  disabled={tel.xrayCooldown > 0 && tel.xrayRemaining <= 0}
+                  onClick={onTriggerXRay}
+                  title="Highlight hidden ore veins & core through rock (Key X)"
+                >
+                  <Eye size={13} color="#c084fc" />
+                  <span>
+                    {tel.xrayRemaining > 0
+                      ? `X-Ray ${Math.ceil(tel.xrayRemaining)}s`
+                      : tel.xrayCooldown > 0
+                        ? `CD ${Math.ceil(tel.xrayCooldown)}s`
+                        : 'X-Ray'}
+                  </span>
+                  <span className="overdrive-key-hint">[X]</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Dock Row (Streamlined 5-6 Buttons) */}
         <div className="hud-bottom">
           <div className="glass-panel controls-hint">
             <div>
@@ -382,11 +407,15 @@ export const HudOverlay: React.FC<Props> = ({
             </div>
           </div>
 
+          <div className="mobile-controls-hint">
+            Tap/Hold Planet: Mine • Drag Space: Orbit • Pinch: Zoom
+          </div>
+
           {unlocked.skillTree && (
             <div className="glass-panel action-dock">
               <button className="dock-btn primary" onClick={() => onOpenModal('skills')}>
                 <Sparkles size={16} color="#38bdf8" />
-                <span>Skill Tree</span>
+                <span>Skills</span>
                 {affordableCount > 0 && <span className="dock-badge">{affordableCount}</span>}
               </button>
 
@@ -394,27 +423,6 @@ export const HudOverlay: React.FC<Props> = ({
                 <button className="dock-btn" onClick={() => onOpenModal('starmap')}>
                   <Globe size={16} color="#34d399" />
                   <span>Starmap</span>
-                </button>
-              )}
-
-              {unlocked.refinery && (
-                <button className="dock-btn" onClick={() => onOpenModal('refinery')}>
-                  <Flame size={16} color="#fb923c" />
-                  <span>Refinery</span>
-                </button>
-              )}
-
-              {unlocked.fleet && (
-                <button className="dock-btn" onClick={() => onOpenModal('fleet')}>
-                  <Rocket size={16} color="#38bdf8" />
-                  <span>Fleet</span>
-                </button>
-              )}
-
-              {unlocked.research && (
-                <button className="dock-btn" onClick={() => onOpenModal('research')}>
-                  <FlaskConical size={16} color="#2dd4bf" />
-                  <span>Lab</span>
                 </button>
               )}
 
@@ -431,49 +439,24 @@ export const HudOverlay: React.FC<Props> = ({
                 </button>
               )}
 
-              {unlocked.forge && (
-                <button className="dock-btn" onClick={() => onOpenModal('forge')}>
-                  <Hammer size={16} color="#fb923c" />
-                  <span>Forge</span>
-                </button>
-              )}
-
-              {unlocked.bloxicon && (
-                <button className="dock-btn" onClick={() => onOpenModal('bloxicon')}>
+              {unlocked.codex && (
+                <button className="dock-btn" onClick={() => onOpenModal('codex')}>
                   <BookOpen size={16} color="#cbd5e1" />
-                  <span>Bloxicon</span>
-                </button>
-              )}
-
-              {unlocked.milestones && (
-                <button className="dock-btn" onClick={() => onOpenModal('milestones')}>
-                  <Award size={16} color="#fde047" />
-                  <span>Milestones</span>
-                </button>
-              )}
-
-              {stats.xrayUnlocked && (
-                <button
-                  className="dock-btn"
-                  disabled={tel.xrayCooldown > 0 && tel.xrayRemaining <= 0}
-                  onClick={onTriggerXRay}
-                  title="Highlight hidden ore veins & core through rock (X)"
-                >
-                  <Eye size={16} color="#c084fc" />
-                  <span>
-                    {tel.xrayRemaining > 0
-                      ? `X-Ray ${Math.ceil(tel.xrayRemaining)}s`
-                      : tel.xrayCooldown > 0
-                        ? `CD ${Math.ceil(tel.xrayCooldown)}s`
-                        : 'X-Ray'}
-                  </span>
+                  <span>Codex</span>
                 </button>
               )}
 
               {showAstral && (
                 <button className="dock-btn supernova" onClick={() => onOpenModal('prestige')}>
                   <Flame size={16} color="#fde047" />
-                  <span>Prestige</span>
+                  <span>Supernova</span>
+                </button>
+              )}
+
+              {unlocked.forge && (
+                <button className="dock-btn" onClick={() => onOpenModal('forge')}>
+                  <Hammer size={16} color="#fb923c" />
+                  <span>Forge</span>
                 </button>
               )}
             </div>

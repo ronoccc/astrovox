@@ -72,11 +72,11 @@ export const ForgeModal: React.FC<Props> = ({ store, onClose }) => {
                 <InfinityIcon size={18} color="#2dd4bf" />
                 <span>Endless Deep-Space Sector Ω-{state.endlessSectorLevel}</span>
               </div>
-              <span className="tier-badge">ENDLESS TIER {10 + state.endlessSectorLevel}</span>
+              <span className="tier-badge">ENDLESS TIER {16 + state.endlessSectorLevel}</span>
             </div>
             <div style={{ fontSize: 12.5, color: '#cbd5e1' }}>
-              Procedurally scaling celestial anomalies beyond Tier 10 with guaranteed Relic Module drops
-              and exponentially scaling Core Shards &amp; Starlight.
+              Procedurally scaling celestial anomalies beyond Tier 16 (Chronos-Ω) with guaranteed Relic
+              Module drops and scaling Core Shards &amp; Starlight.
             </div>
             <button
               className="buy-btn"
@@ -91,9 +91,21 @@ export const ForgeModal: React.FC<Props> = ({ store, onClose }) => {
             </button>
           </div>
 
-          {/* Custom Celestial Forge */}
-          <div style={{ fontSize: 14, fontWeight: 700, color: '#f8fafc' }}>
-            Custom Celestial Body Generator (Exact 1×1×1 Base Unit)
+          {/* Custom Celestial Forge (Sandbox-Only) */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: '#f8fafc' }}>
+              Custom Sandbox Body Generator
+            </div>
+            <span
+              className="tier-badge"
+              style={{
+                background: 'rgba(148, 163, 184, 0.16)',
+                borderColor: 'rgba(148, 163, 184, 0.4)',
+                color: '#cbd5e1',
+              }}
+            >
+              SANDBOX — NO REWARDS
+            </span>
           </div>
 
           <div className="forge-two-col">

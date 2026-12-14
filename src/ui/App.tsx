@@ -2,16 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FloatingPopup, SceneManager } from '../engine/SceneManager';
 import { audioManager } from '../game/AudioManager';
 import { GameStore } from '../game/GameStore';
-import { BloxiconModal } from './BloxiconModal';
+import { CodexModal } from './CodexModal';
 import { ConstellationTree } from './ConstellationTree';
-import { FleetModal } from './FleetModal';
 import { ForgeModal } from './ForgeModal';
 import { HudModalKind, HudOverlay } from './HudOverlay';
-import { MilestonesModal } from './MilestonesModal';
 import { PrestigeModal } from './PrestigeModal';
-import { RefineryModal } from './RefineryModal';
 import { RelicsModal } from './RelicsModal';
-import { ResearchModal } from './ResearchModal';
 import { SettingsModal } from './SettingsModal';
 import { StarmapModal } from './StarmapModal';
 
@@ -50,6 +46,10 @@ export const App: React.FC = () => {
       sceneRef.current = null;
     };
   }, [store]);
+
+  useEffect(() => {
+    sceneRef.current?.setModalOpen(activeModal !== null);
+  }, [activeModal]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -126,26 +126,14 @@ export const App: React.FC = () => {
       {activeModal === 'starmap' && (
         <StarmapModal store={store} onClose={() => setActiveModal(null)} />
       )}
-      {activeModal === 'refinery' && (
-        <RefineryModal store={store} onClose={() => setActiveModal(null)} />
-      )}
-      {activeModal === 'fleet' && (
-        <FleetModal store={store} onClose={() => setActiveModal(null)} />
-      )}
-      {activeModal === 'research' && (
-        <ResearchModal store={store} onClose={() => setActiveModal(null)} />
-      )}
       {activeModal === 'relics' && (
         <RelicsModal store={store} onClose={() => setActiveModal(null)} />
       )}
+      {activeModal === 'codex' && (
+        <CodexModal store={store} onClose={() => setActiveModal(null)} />
+      )}
       {activeModal === 'forge' && (
         <ForgeModal store={store} onClose={() => setActiveModal(null)} />
-      )}
-      {activeModal === 'bloxicon' && (
-        <BloxiconModal store={store} onClose={() => setActiveModal(null)} />
-      )}
-      {activeModal === 'milestones' && (
-        <MilestonesModal store={store} onClose={() => setActiveModal(null)} />
       )}
       {activeModal === 'prestige' && (
         <PrestigeModal store={store} onClose={() => setActiveModal(null)} />

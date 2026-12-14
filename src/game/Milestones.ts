@@ -106,7 +106,7 @@ export const MILESTONES: MilestoneDef[] = [
     id: 'ms_giant_slayer',
     name: 'Giant Slayer',
     icon: '★',
-    description: 'Unlock Tier 5 (Terravox) or higher.',
+    description: 'Unlock Tier 5 (Selene) or higher.',
     rewardText: '+25% Beam & Drone Damage',
     valueBonus: 0,
     damageBonus: 0.25,

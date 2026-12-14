@@ -77,8 +77,9 @@ export function createCustomBody(cfg: CustomForgeConfig): CelestialBodyDef {
     tier: Math.max(1, Math.min(16, Math.round(diameter / 12))),
     galaxyIndex: 3,
     name: cfg.name.trim() || `Forge-${cfg.seed % 1000}`,
-    classification: `Custom ${meta.label}`,
-    subtitle: `Forged custom celestial body (${diameter}³ vox scale, seed #${cfg.seed}).`,
+    classification: `Sandbox ${meta.label}`,
+    subtitle: `Sandbox custom body (${diameter}³ vox scale, seed #${cfg.seed}) — no progression rewards.`,
+    isSandbox: true,
     diameter,
     radius,
     coreRadius,
@@ -91,10 +92,10 @@ export function createCustomBody(cfg: CustomForgeConfig): CelestialBodyDef {
     isAnomaly: cfg.anomaly !== 'none',
     seed: cfg.seed,
     hardnessMultiplier: Number(Math.pow(scaleFactor, 1.35).toFixed(2)),
-    valueMultiplier: Number((Math.pow(scaleFactor, 2.05) * 1.3).toFixed(1)),
-    coreShardReward: Math.max(5, Math.round(scaleFactor * 18)),
-    starlightReward: diameter >= 24 ? Math.round(scaleFactor * 8) : 0,
-    masteryBonus: 0.25,
+    valueMultiplier: 0,
+    coreShardReward: 0,
+    starlightReward: 0,
+    masteryBonus: 0,
     atmosphereColor: meta.atmosphereColor,
     coreGlowColor: meta.coreGlowColor,
     ambientTint: meta.ambientTint,
@@ -103,7 +104,7 @@ export function createCustomBody(cfg: CustomForgeConfig): CelestialBodyDef {
 }
 
 /**
- * Generates an infinite Deep-Space Endless Sector body scaling beyond Tier 10.
+ * Generates an infinite Deep-Space Endless Sector body scaling beyond Tier 16 (Chronos-Ω).
  */
 export function createEndlessBody(sectorLevel: number): CelestialBodyDef {
   const lvl = Math.max(1, Math.floor(sectorLevel));
@@ -127,11 +128,13 @@ export function createEndlessBody(sectorLevel: number): CelestialBodyDef {
     id: `endless-${lvl}`,
     tier: 16 + lvl,
     galaxyIndex: 3,
+    isSandbox: false,
     classification: `Endless Deep-Space Sector #${lvl}`,
-    subtitle: `Uncharted anomaly in Endless Sector #${lvl}. Scaling rewards & rare Relic drops.`,
-    hardnessMultiplier: Number((120000 * Math.pow(1.55, lvl - 1)).toFixed(0)),
-    valueMultiplier: Number((85000 * Math.pow(1.65, lvl - 1)).toFixed(0)),
-    coreShardReward: Math.round(6500 * Math.pow(1.38, lvl - 1)),
-    starlightReward: Math.round(4200 * Math.pow(1.4, lvl - 1)),
+    subtitle: `Uncharted anomaly beyond Tier 16 (Endless Sector #${lvl}). Scaling rewards & rare Relic drops.`,
+    hardnessMultiplier: Number((45000 * Math.pow(1.9, lvl - 1)).toFixed(0)),
+    valueMultiplier: Number((280000 * Math.pow(2.0, lvl - 1)).toFixed(0)),
+    coreShardReward: Math.round(2400 * Math.pow(1.38, lvl - 1)),
+    starlightReward: Math.round(1350 * Math.pow(1.4, lvl - 1)),
+    masteryBonus: 0.35,
   };
 }
