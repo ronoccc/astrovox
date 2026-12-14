@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -44,7 +45,6 @@ export class SceneManager {
   private readonly fillLight: THREE.DirectionalLight;
   private readonly coreLight: THREE.PointLight;
   private readonly ambientLight: THREE.HemisphereLight;
-  private atmosphereMesh: THREE.Mesh | null = null;
   private coreGlowSprite: THREE.Sprite;
   private ambientDust: THREE.Points | null = null;
   private starfield: THREE.Points;
@@ -171,37 +171,11 @@ export class SceneManager {
     this.coreGlowSprite = this.createCoreGlowSprite();
     this.scene.add(this.coreGlowSprite);
 
-    // Black Hole Event Horizon + Accretion Disk + Photon Lensing Ring
-    this.eventHorizon = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 32, 32),
-      new THREE.MeshBasicMaterial({ color: 0x000000 }),
-    );
-    this.accretionDisk = new THREE.Mesh(
-      new THREE.RingGeometry(1.18, 2.85, 48),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0xffb84d).multiplyScalar(1.65),
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.9,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    );
-    this.accretionDisk.rotation.x = Math.PI * 0.42;
-
-    this.lensingRing = new THREE.Mesh(
-      new THREE.RingGeometry(1.02, 1.38, 48),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0xc084fc).multiplyScalar(1.75),
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.92,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    );
+    // Pure-Voxel Black Hole: Stepped Voxel Event Horizon + Voxel Accretion Disk + Voxel Lensing Ring
+    const bhParts = this.createVoxelBlackHole();
+    this.eventHorizon = bhParts.horizon;
+    this.accretionDisk = bhParts.disk;
+    this.lensingRing = bhParts.ring;
     this.blackHoleGroup.add(this.eventHorizon, this.accretionDisk, this.lensingRing);
     this.blackHoleGroup.visible = false;
     this.scene.add(this.blackHoleGroup);
@@ -301,6 +275,92 @@ export class SceneManager {
     this.bindEvents();
     this.lastTime = performance.now();
     this.loop(this.lastTime);
+  }
+
+  private createVoxelBlackHole(): {
+    horizon: THREE.Mesh;
+    disk: THREE.Mesh;
+    ring: THREE.Mesh;
+  } {
+    // 1. Stepped pitch-black voxel sphere (unit radius ~1.0, built from 0.28-unit voxel blocks)
+    const unit = 0.28;
+    const horizonBoxes: THREE.BufferGeometry[] = [];
+    for (let y = -3; y <= 3; y++) {
+      for (let z = -3; z <= 3; z++) {
+        for (let x = -3; x <= 3; x++) {
+          const d = Math.sqrt(x * x + y * y + z * z);
+          if (d <= 3.35 && d >= 2.1) {
+            const b = new THREE.BoxGeometry(unit, unit, unit);
+            b.translate(x * unit, y * unit, z * unit);
+            horizonBoxes.push(b);
+          }
+        }
+      }
+    }
+    const horizonGeo = mergeGeometries(horizonBoxes, false) ?? new THREE.BoxGeometry(1, 1, 1);
+    horizonBoxes.forEach((b) => b.dispose());
+    const horizon = new THREE.Mesh(horizonGeo, new THREE.MeshBasicMaterial({ color: 0x020308 }));
+
+    // 2. Stepped glowing golden-amber voxel accretion disk
+    const diskBoxes: THREE.BufferGeometry[] = [];
+    const diskColors: number[] = [];
+    const cInner = new THREE.Color(0xffe45e).multiplyScalar(1.3);
+    const cOuter = new THREE.Color(0xff5a1f).multiplyScalar(1.15);
+    const tmpC = new THREE.Color();
+    const dUnit = 0.22;
+    for (let z = -11; z <= 11; z++) {
+      for (let x = -11; x <= 11; x++) {
+        const d = Math.sqrt(x * x + z * z);
+        if (d < 5.4 || d > 11.2) continue;
+        // Spiral density gap so disk looks like swirling voxel debris
+        const angle = Math.atan2(z, x);
+        const spiral = Math.sin(angle * 3.0 + d * 0.9);
+        if (spiral < -0.45) continue;
+        const b = new THREE.BoxGeometry(dUnit * 0.92, dUnit * 0.6, dUnit * 0.92);
+        const yOff = Math.sin(angle * 2.0 + d * 0.5) * dUnit * 0.45;
+        b.translate(x * dUnit, yOff, z * dUnit);
+        const t = (d - 5.4) / 5.8;
+        tmpC.lerpColors(cInner, cOuter, t);
+        const vCount = b.attributes.position.count;
+        for (let k = 0; k < vCount; k++) diskColors.push(tmpC.r, tmpC.g, tmpC.b);
+        diskBoxes.push(b);
+      }
+    }
+    const diskGeo = mergeGeometries(diskBoxes, false) ?? new THREE.BoxGeometry(1, 0.2, 1);
+    diskBoxes.forEach((b) => b.dispose());
+    diskGeo.setAttribute('color', new THREE.Float32BufferAttribute(diskColors, 3));
+    const disk = new THREE.Mesh(
+      diskGeo,
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        toneMapped: false,
+      }),
+    );
+    disk.rotation.x = Math.PI * 0.14;
+
+    // 3. Stepped glowing violet voxel photon lensing ring (billboards toward camera)
+    const ringBoxes: THREE.BufferGeometry[] = [];
+    const rUnit = 0.2;
+    for (let y = -7; y <= 7; y++) {
+      for (let x = -7; x <= 7; x++) {
+        const d = Math.sqrt(x * x + y * y);
+        if (d < 5.4 || d > 6.7) continue;
+        const b = new THREE.BoxGeometry(rUnit * 0.9, rUnit * 0.9, rUnit * 0.9);
+        b.translate(x * rUnit, y * rUnit, 0);
+        ringBoxes.push(b);
+      }
+    }
+    const ringGeo = mergeGeometries(ringBoxes, false) ?? new THREE.BoxGeometry(1, 1, 0.2);
+    ringBoxes.forEach((b) => b.dispose());
+    const ring = new THREE.Mesh(
+      ringGeo,
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xc084fc).multiplyScalar(1.3),
+        toneMapped: false,
+      }),
+    );
+
+    return { horizon, disk, ring };
   }
 
   private createSpaceEnvMap(): THREE.Texture {
@@ -444,48 +504,6 @@ export class SceneManager {
     return new THREE.Points(geo, mat);
   }
 
-  private updateAtmosphere(body: CelestialBodyDef): void {
-    if (this.atmosphereMesh) {
-      this.scene.remove(this.atmosphereMesh);
-      this.atmosphereMesh.geometry.dispose();
-      (this.atmosphereMesh.material as THREE.Material).dispose();
-      this.atmosphereMesh = null;
-    }
-
-    const geo = new THREE.SphereGeometry(body.radius * 1.13, 36, 36);
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        uColor: { value: new THREE.Color(body.atmosphereColor) },
-      },
-      vertexShader: `
-        varying vec3 vNormal;
-        varying vec3 vViewDir;
-        void main() {
-          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-          vNormal = normalize(normalMatrix * normal);
-          vViewDir = normalize(-mvPos.xyz);
-          gl_Position = projectionMatrix * mvPos;
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 uColor;
-        varying vec3 vNormal;
-        varying vec3 vViewDir;
-        void main() {
-          float fresnel = pow(1.0 - max(0.0, dot(vNormal, vViewDir)), 3.2);
-          gl_FragColor = vec4(uColor, fresnel * 0.52);
-        }
-      `,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      side: THREE.BackSide,
-      depthWrite: false,
-    });
-
-    this.atmosphereMesh = new THREE.Mesh(geo, mat);
-    this.scene.add(this.atmosphereMesh);
-  }
-
   loadCelestialBody(body: CelestialBodyDef): void {
     this.implosionActive = false;
     this.blackHoleGroup.visible = false;
@@ -494,7 +512,6 @@ export class SceneManager {
 
     const stats = this.store.getStats();
     this.world.loadBody(body, stats.rareVeinBoost, stats.relicBoost);
-    this.updateAtmosphere(body);
     this.updateAmbientDust(body);
 
     this.coreLight.color.setHex(body.coreGlowColor);
@@ -702,9 +719,10 @@ export class SceneManager {
     const t = this.implosionElapsed;
     const body = this.store.getCurrentBody();
 
-    // Always billboard the photon lensing ring toward the camera
+    // Always billboard the voxel photon lensing ring toward the camera & spin the voxel accretion disk
     this.lensingRing.lookAt(this.camera.position);
-    this.accretionDisk.rotation.z += (4.5 + t * 6.0) * dt;
+    this.accretionDisk.rotation.y += (4.2 + t * 5.8) * dt;
+    this.eventHorizon.rotation.y -= (1.4 + t * 2.5) * dt;
 
     if (t < 1.75) {
       // Phase 1: Gravitational collapse & inward swirl (0 -> 1.75s)
@@ -718,10 +736,6 @@ export class SceneManager {
       this.world.group.scale.setScalar(shellScale);
       this.world.group.rotation.y += (1.5 + p * 8.5) * dt;
       this.world.group.rotation.x += p * 2.2 * dt;
-
-      if (this.atmosphereMesh) {
-        this.atmosphereMesh.scale.setScalar(shellScale);
-      }
 
       // Continuous subtle gravity rumble shake
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.14 + p * 0.42);
