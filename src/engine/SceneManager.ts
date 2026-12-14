@@ -1012,7 +1012,8 @@ export class SceneManager {
         this.particles.spawnVoxelBurst(b.x, b.y, b.z, def.color, isCrit ? 4 : 2, isCrit ? 1.3 : 1);
       }
 
-      audioManager.playVoxelPop(hasRare, res.hitCore);
+      const primaryGroup = MATERIALS[res.broken[0].material].shaderGroup;
+      audioManager.playVoxelPop(hasRare, res.hitCore, primaryGroup);
       const label = isEcho
         ? `ECHO +${formatNumber(credits)}`
         : isCrit
@@ -1090,7 +1091,9 @@ export class SceneManager {
   }
 
   private updateMiningBeamVisual(hit: VoxelHit | null): void {
-    if (!this.isMiningHeld || !hit) {
+    const active = this.isMiningHeld && Boolean(hit);
+    audioManager.setBeamActive(active);
+    if (!active || !hit) {
       this.beamGroup.visible = false;
       return;
     }
