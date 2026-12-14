@@ -40,8 +40,8 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(store.isSkillUnlocked('exc_power')).toBe(false);
     expect(store.buySkill('exc_power')).toBe(false);
 
-    store.recordBrokenVoxels(Array(8).fill(MaterialId.IronOre), true);
-    expect(store.getState().credits).toBeGreaterThanOrEqual(45);
+    store.recordBrokenVoxels(Array(25).fill(MaterialId.IronOre), true);
+    expect(store.getState().credits).toBeGreaterThanOrEqual(150);
     expect(store.buySkill('genesis')).toBe(true);
     expect(store.isSkillUnlocked('exc_power')).toBe(true);
     expect(store.isSkillUnlocked('qnt_overclock')).toBe(true);
@@ -173,8 +173,8 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(start.research).toBe(false);
     expect(start.forge).toBe(false);
 
-    // Mining 65+ credits unlocks Skill Tree first
-    store.recordBrokenVoxels(Array(12).fill(MaterialId.IronOre), true);
+    // Mining 120+ credits unlocks Skill Tree first
+    store.recordBrokenVoxels(Array(22).fill(MaterialId.IronOre), true);
     expect(getUnlockedFeatures(store.getState()).skillTree).toBe(true);
     expect(getUnlockedFeatures(store.getState()).starmap).toBe(false);
 

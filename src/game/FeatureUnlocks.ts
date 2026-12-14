@@ -38,8 +38,8 @@ export function getUnlockedFeatures(state: Readonly<SaveState>): UnlockedFeature
   return {
     skillTree:
       hasPrestiged ||
-      state.totalCreditsEarned >= 65 ||
-      state.totalVoxelsMined >= 45 ||
+      state.totalCreditsEarned >= 120 ||
+      state.totalVoxelsMined >= 65 ||
       Object.keys(state.skills).length > 0,
     bloxicon: hasPrestiged || discoveredCount >= 4,
     starmap:
