@@ -46,6 +46,7 @@ export class SceneManager {
   private readonly coreLight: THREE.PointLight;
   private readonly ambientLight: THREE.HemisphereLight;
   private coreGlowSprite: THREE.Sprite;
+  private scaleReferenceMesh: THREE.Mesh;
   private ambientDust: THREE.Points | null = null;
   private starfield: THREE.Points;
 
@@ -123,7 +124,7 @@ export class SceneManager {
 
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.25, 1600);
+    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.25, 3400);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -171,6 +172,10 @@ export class SceneManager {
     // Procedural radial core heartbeat glow halo
     this.coreGlowSprite = this.createCoreGlowSprite();
     this.scene.add(this.coreGlowSprite);
+
+    // True 1:1 Scale Reference Companion (exact 9-voxel diameter Tier 1 Pebble-7 floating beside larger bodies!)
+    this.scaleReferenceMesh = this.createScaleReferenceMesh();
+    this.scene.add(this.scaleReferenceMesh);
 
     // Pure-Voxel Black Hole: Stepped Voxel Event Horizon + Voxel Accretion Disk + Voxel Lensing Ring
     const bhParts = this.createVoxelBlackHole();
@@ -276,6 +281,35 @@ export class SceneManager {
     this.bindEvents();
     this.lastTime = performance.now();
     this.loop(this.lastTime);
+  }
+
+  private createScaleReferenceMesh(): THREE.Mesh {
+    // Exact 9-voxel diameter (radius 4.5 in 1x1x1 world units) stepped pale voxel sphere
+    // so Tier 1 Pebble-7 floats beside giant planets & stars for dramatic true-scale comparison!
+    const boxes: THREE.BufferGeometry[] = [];
+    for (let y = -4; y <= 4; y++) {
+      for (let z = -4; z <= 4; z++) {
+        for (let x = -4; x <= 4; x++) {
+          const d = Math.sqrt((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5) + (z + 0.5) * (z + 0.5));
+          if (d <= 4.5 && d >= 3.2) {
+            const b = new THREE.BoxGeometry(1, 1, 1);
+            b.translate(x + 0.5, y + 0.5, z + 0.5);
+            boxes.push(b);
+          }
+        }
+      }
+    }
+    const geo = mergeGeometries(boxes, false) ?? new THREE.BoxGeometry(9, 9, 9);
+    boxes.forEach((b) => b.dispose());
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      emissive: 0x334155,
+      roughness: 0.75,
+      metalness: 0.1,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.visible = false;
+    return mesh;
   }
 
   private createVoxelBlackHole(): {
@@ -474,7 +508,7 @@ export class SceneManager {
     const tmp = new THREE.Color();
 
     for (let i = 0; i < count; i++) {
-      const r = 420 + Math.random() * 680;
+      const r = 820 + Math.random() * 1100;
       const u = Math.random() * 2 - 1;
       const theta = Math.random() * Math.PI * 2;
       const s = Math.sqrt(1 - u * u);
@@ -530,6 +564,15 @@ export class SceneManager {
     this.keyLight.shadow.camera.near = 10;
     this.keyLight.shadow.camera.far = Math.max(320, shadowSpan * 6);
     this.keyLight.shadow.camera.updateProjectionMatrix();
+
+    // Position true 1:1 Tier-1 Pebble-7 reference sphere beside Tier 2+ bodies so scale jumps feel monumental!
+    if (body.diameter >= 15) {
+      this.scaleReferenceMesh.visible = true;
+      const offset = body.radius + Math.max(12, body.radius * 0.28);
+      this.scaleReferenceMesh.position.set(-offset, -body.radius * 0.14, 0);
+    } else {
+      this.scaleReferenceMesh.visible = false;
+    }
 
     // Smooth camera framing proportional to exact voxel radius (keeping 1x1x1 base unit constant!)
     this.minDistance = Math.max(4.5, body.radius * 0.42);
@@ -1465,6 +1508,9 @@ export class SceneManager {
     this.particles.update(dt, this.mothership.getCollectorWorldPos());
 
     this.starfield.rotation.y += 0.004 * dt;
+    if (this.scaleReferenceMesh.visible) {
+      this.scaleReferenceMesh.rotation.y += 0.22 * dt;
+    }
     if (this.ambientDust) {
       this.ambientDust.rotation.y -= 0.025 * dt;
       this.ambientDust.rotation.x += 0.008 * dt;

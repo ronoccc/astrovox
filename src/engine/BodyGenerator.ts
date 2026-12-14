@@ -30,46 +30,56 @@ export function generateCelestialBody(
 
   let totalVoxels = 0;
   let coreVoxels = 0;
+  const rMax = R + 1.8;
+  const rMaxSq = rMax * rMax;
+  const innerNoRelief = Math.max(0, R - 2.6);
 
   for (let y = -rInt; y <= rInt; y++) {
+    const dy = y + 0.5;
+    const dySq = dy * dy;
+    if (dySq > rMaxSq) continue;
     for (let z = -rInt; z <= rInt; z++) {
-      for (let x = -rInt; x <= rInt; x++) {
+      const dz = z + 0.5;
+      const yzSq = dySq + dz * dz;
+      if (yzSq > rMaxSq) continue;
+      const xLim = Math.min(rInt, Math.ceil(Math.sqrt(rMaxSq - yzSq)));
+      for (let x = -xLim; x <= xLim; x++) {
         const dx = x + 0.5;
-        const dy = y + 0.5;
-        const dz = z + 0.5;
-        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-        if (dist > R + 1.8) continue;
+        const distSq = dx * dx + yzSq;
+        if (distSq > rMaxSq) continue;
+        const dist = Math.sqrt(distSq);
 
         let effectiveR = R;
-        if (body.id === 'pebble-7') {
-          const n = fbm3D(dx * 0.24, dy * 0.24, dz * 0.24, seed, 2);
-          effectiveR = R * (0.82 + n * 0.34);
-        } else if (body.id === 'ceres-minor') {
-          const n = fbm3D(dx * 0.16, dy * 0.16, dz * 0.16, seed, 3);
-          effectiveR = R * (0.86 + n * 0.26);
-        } else if (body.id === 'halley-x') {
-          // Faceted crystalline comet nucleus
-          const n = fbm3D(dx * 0.14, dy * 0.14, dz * 0.14, seed, 3);
-          effectiveR = R * (0.84 + n * 0.3);
-        } else if (body.id === 'selene') {
-          const crater = noise3D(dx * 0.14, dy * 0.14, dz * 0.14, seed + 55);
-          effectiveR = R + (crater < 0.24 ? -1.4 : crater > 0.78 ? 0.5 : 0);
-        } else if (body.id === 'terravox') {
-          const cont = fbm3D(dx * 0.08, dy * 0.08, dz * 0.08, seed, 3);
-          effectiveR = R + (cont > 0.54 ? (cont - 0.54) * 3.5 : 0);
-        } else if (body.id === 'sol-ignis') {
-          const flare = noise3D(dx * 0.09, dy * 0.09, dz * 0.09, seed + 17);
-          effectiveR = R + (flare - 0.5) * 2.2;
-        } else if (body.id === 'aethelgard' || body.id === 'chronos-omega') {
-          const rib =
-            Math.abs(Math.sin(dx * 0.17)) < 0.12 ||
-            Math.abs(Math.sin(dy * 0.17)) < 0.12 ||
-            Math.abs(Math.sin(dz * 0.17)) < 0.12;
-          effectiveR = R + (rib ? 0.9 : -0.35);
-        }
+        // Only evaluate surface-relief FBM near the outer shell (massive speedup on 129-195 vox giants!)
+        if (dist > innerNoRelief) {
+          if (body.id === 'pebble-7') {
+            const n = fbm3D(dx * 0.24, dy * 0.24, dz * 0.24, seed, 2);
+            effectiveR = R * (0.82 + n * 0.34);
+          } else if (body.id === 'ceres-minor') {
+            const n = fbm3D(dx * 0.16, dy * 0.16, dz * 0.16, seed, 3);
+            effectiveR = R * (0.86 + n * 0.26);
+          } else if (body.id === 'halley-x') {
+            const n = fbm3D(dx * 0.14, dy * 0.14, dz * 0.14, seed, 3);
+            effectiveR = R * (0.84 + n * 0.3);
+          } else if (body.id === 'selene') {
+            const crater = noise3D(dx * 0.14, dy * 0.14, dz * 0.14, seed + 55);
+            effectiveR = R + (crater < 0.24 ? -1.4 : crater > 0.78 ? 0.5 : 0);
+          } else if (body.id === 'terravox') {
+            const cont = fbm3D(dx * 0.08, dy * 0.08, dz * 0.08, seed, 3);
+            effectiveR = R + (cont > 0.54 ? (cont - 0.54) * 3.5 : 0);
+          } else if (body.id === 'sol-ignis') {
+            const flare = noise3D(dx * 0.09, dy * 0.09, dz * 0.09, seed + 17);
+            effectiveR = R + (flare - 0.5) * 2.2;
+          } else if (body.id === 'aethelgard' || body.id === 'chronos-omega') {
+            const rib =
+              Math.abs(Math.sin(dx * 0.17)) < 0.12 ||
+              Math.abs(Math.sin(dy * 0.17)) < 0.12 ||
+              Math.abs(Math.sin(dz * 0.17)) < 0.12;
+            effectiveR = R + (rib ? 0.9 : -0.35);
+          }
 
-        if (dist > effectiveR) continue;
+          if (dist > effectiveR) continue;
+        }
 
         let mat: MaterialId;
 

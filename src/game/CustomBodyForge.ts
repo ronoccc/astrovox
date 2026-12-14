@@ -66,7 +66,7 @@ const THEME_META: Record<
 };
 
 export function createCustomBody(cfg: CustomForgeConfig): CelestialBodyDef {
-  const diameter = Math.max(9, Math.min(129, Math.round(cfg.diameter)));
+  const diameter = Math.max(9, Math.min(195, Math.round(cfg.diameter)));
   const radius = diameter / 2;
   const coreRadius = Math.max(1.6, radius * 0.2);
   const meta = THEME_META[cfg.theme];
@@ -111,8 +111,8 @@ export function createEndlessBody(sectorLevel: number): CelestialBodyDef {
   const theme = themes[(lvl - 1) % themes.length];
   const anomaly = anomalies[(lvl - 1) % anomalies.length];
 
-  // Scales diameter smoothly up to 129 while hardness & rewards grow exponentially
-  const diameter = Math.min(129, 65 + ((lvl - 1) % 7) * 10);
+  // Scales diameter progressively up to 195 voxels while keeping exact 1x1x1 base unit
+  const diameter = Math.min(195, 95 + ((lvl - 1) % 6) * 20);
   const body = createCustomBody({
     name: `Deep Sector Ω-${lvl}`,
     diameter,

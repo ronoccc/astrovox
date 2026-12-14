@@ -136,7 +136,7 @@ export const ForgeModal: React.FC<Props> = ({ store, onClose }) => {
             <input
               type="range"
               min={9}
-              max={129}
+              max={195}
               step={2}
               value={diameter}
               onChange={(e) => setDiameter(Number(e.target.value))}

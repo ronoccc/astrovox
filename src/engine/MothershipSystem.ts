@@ -98,7 +98,7 @@ export class MothershipSystem {
       Math.cos(this.orbitAngle) * orbitR,
     );
 
-    const shipScale = Math.max(0.75, Math.min(3.2, bodyRadius * 0.068));
+    const shipScale = Math.max(0.8, Math.min(1.8, bodyRadius * 0.036));
     this.shipRoot.scale.setScalar(shipScale);
     this.shipRoot.lookAt(0, 0, 0);
 
