@@ -690,11 +690,11 @@ export class SceneManager {
     if (!hit) return false;
 
     if (kind === 'solar_lance') {
-      // Pierce straight through the entire celestial body along camera->hit direction
+      // Bore a deep focused plasma trench without cheesing straight through giant planetary cores in one shot
       const dir = new THREE.Vector3().subVectors(hit.point, this.camera.position).normalize();
-      const pierceLen = Math.ceil(body.diameter * 1.15);
-      const lanceRadius = Math.max(2.0, stats.miningRadius * 1.25);
-      const lanceDmg = stats.beamDamage * 8.5 * giantMult;
+      const pierceLen = Math.min(26, Math.ceil(body.diameter * 0.52));
+      const lanceRadius = Math.max(1.8, stats.miningRadius * 1.15);
+      const lanceDmg = stats.beamDamage * 4.5 * giantMult;
 
       let totalBroken = 0;
       let totalCred = 0;
