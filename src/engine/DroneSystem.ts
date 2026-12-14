@@ -1,8 +1,16 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {
+  BuiltVoxelModel,
+  createVoxelShipMaterial,
+  EIGHTH_VOXEL,
+  QUARTER_VOXEL,
+  VoxelGrid,
+} from './VoxelModelBuilder';
 import { VoxelWorld } from './VoxelWorld';
 
 export type DroneArchetype = 'scout' | 'barge' | 'trench' | 'seeker';
+
+const ARCHETYPES: DroneArchetype[] = ['scout', 'barge', 'trench', 'seeker'];
 
 interface DroneUnit {
   archetype: DroneArchetype;
@@ -39,6 +47,7 @@ export interface DroneStrikeEvent {
 }
 
 const MAX_DRONES = 120;
+const TRAIL_SEGMENTS = 3;
 const ARCHETYPE_COLORS: Record<DroneArchetype, number> = {
   scout: 0x38bdf8,
   barge: 0xf59e0b,
@@ -46,96 +55,156 @@ const ARCHETYPE_COLORS: Record<DroneArchetype, number> = {
   seeker: 0x34d399,
 };
 
-function createVoxelDroneGeometry(): THREE.BufferGeometry {
-  const hull = new THREE.BoxGeometry(0.55, 0.36, 0.95);
-  const leftPod = new THREE.BoxGeometry(0.24, 0.24, 0.72);
-  leftPod.translate(-0.42, -0.02, -0.06);
-  const rightPod = new THREE.BoxGeometry(0.24, 0.24, 0.72);
-  rightPod.translate(0.42, -0.02, -0.06);
-  const nose = new THREE.BoxGeometry(0.22, 0.2, 0.34);
-  nose.translate(0, 0, 0.56);
-  const bridge = new THREE.BoxGeometry(0.32, 0.18, 0.38);
-  bridge.translate(0, 0.24, -0.05);
+const HULL_LIGHT = 0x8699b5;
+const HULL_MID = 0x4b5b76;
+const HULL_DARK = 0x243043;
 
-  const merged = mergeGeometries([hull, leftPod, rightPod, nose, bridge], false);
-  hull.dispose();
-  leftPod.dispose();
-  rightPod.dispose();
-  nose.dispose();
-  bridge.dispose();
-  return merged ?? new THREE.BoxGeometry(0.6, 0.4, 0.9);
+function buildDroneArchetypeModel(archetype: DroneArchetype): BuiltVoxelModel {
+  const g = new VoxelGrid();
+  const accent = ARCHETYPE_COLORS[archetype];
+
+  if (archetype === 'scout') {
+    // Sleek twin-fin dart interceptor (5 x 3 x 6 sub-voxels)
+    g.fillBox(0, 0, -2, 0, 0, 2, HULL_LIGHT);
+    g.set(0, 1, 0, HULL_DARK);
+    g.set(0, 1, 1, accent, true, 1.5); // cockpit visor
+    g.set(0, 0, 3, accent, true, 1.6); // nose laser tip
+    g.mirrorBoxX(1, 0, -2, 1, 0, 1, HULL_MID);
+    g.mirrorBoxX(2, 0, -2, 2, 0, -1, accent); // swept wingtips
+    g.set(0, 0, -3, accent, true, 1.6); // rear thruster
+    g.mirrorX(1, 0, -2, HULL_DARK);
+  } else if (archetype === 'barge') {
+    // Heavy industrial ore hauler with twin cargo hoppers (7 x 4 x 7 sub-voxels)
+    g.fillBox(-1, -1, -2, 1, 1, 2, HULL_MID);
+    g.fillBox(-1, 1, -2, 1, 1, 1, HULL_LIGHT);
+    g.fillBox(-1, 2, -2, 1, 2, -1, HULL_DARK);
+    g.set(0, 2, 0, accent, true, 1.45); // bridge beacon
+    // Twin armored cargo hoppers
+    g.mirrorBoxX(2, -1, -2, 3, 0, 2, HULL_DARK);
+    g.mirrorBoxX(2, 1, -1, 3, 1, 1, accent); // hazard stripes
+    // Heavy prow & dual mining emitters
+    g.fillBox(-1, 0, 3, 1, 0, 3, HULL_DARK);
+    g.mirrorX(1, 0, 3, accent, true, 1.55);
+    // Twin heavy rear thrusters
+    g.mirrorX(2, 0, -3, accent, true, 1.6);
+    g.set(0, 0, -3, accent, true, 1.4);
+  } else if (archetype === 'trench') {
+    // Wide twin-boom laser cutter (9 x 3 x 6 sub-voxels)
+    g.fillBox(-3, 0, -1, 3, 0, 0, HULL_MID);
+    g.fillBox(-1, 1, -1, 1, 1, 0, HULL_LIGHT);
+    g.set(0, 0, 1, accent, true, 1.7); // central plasma cutter core
+    g.set(0, 1, 1, accent, true, 1.5);
+    // Twin forward catamaran booms
+    g.mirrorBoxX(3, -1, -2, 4, 0, 2, HULL_DARK);
+    g.mirrorBoxX(3, 1, -2, 3, 1, 1, HULL_LIGHT);
+    g.mirrorX(4, 0, 2, accent, true, 1.6); // dual wingtip cutters
+    g.mirrorX(3, 0, 3, accent, true, 1.55);
+    // Dual rear drives
+    g.mirrorX(3, 0, -3, accent, true, 1.6);
+  } else {
+    // Seeker: agile diamond-wing scanner (7 x 5 x 6 sub-voxels)
+    g.fillBox(0, -1, -2, 0, 1, 2, HULL_MID);
+    g.set(0, 2, -1, HULL_LIGHT);
+    g.set(0, 2, 0, accent, true, 1.55); // dorsal scanner dish
+    g.set(0, -2, -1, HULL_DARK);
+    g.set(0, 0, 3, accent, true, 1.65); // forward ore sensor eye
+    // Diamond-swept wings
+    g.mirrorBoxX(1, 0, -1, 2, 0, 1, HULL_LIGHT);
+    g.mirrorX(3, 0, 0, accent, true, 1.45);
+    g.mirrorX(1, 1, -1, HULL_DARK);
+    g.set(0, 0, -3, accent, true, 1.6);
+  }
+
+  return g.build(QUARTER_VOXEL);
+}
+
+interface ArchetypeMeshes {
+  solid: THREE.InstancedMesh;
+  emissive: THREE.InstancedMesh | null;
 }
 
 export class DroneSystem {
   readonly group = new THREE.Group();
-  private readonly instanced: THREE.InstancedMesh;
+  private readonly archetypeMeshes: Record<DroneArchetype, ArchetypeMeshes>;
+  private readonly sharedHullMat: THREE.MeshStandardMaterial;
+  private readonly sharedEmissiveMat: THREE.MeshBasicMaterial;
 
-  // Mining laser beams
-  private readonly beamGeometry: THREE.BufferGeometry;
-  private readonly beamPositions: Float32Array;
-  private readonly beamColors: Float32Array;
-  private readonly beamLines: THREE.LineSegments;
+  // Voxelized square-prism mining laser beams (1/8-voxel cross-section)
+  private readonly beamInstanced: THREE.InstancedMesh;
 
-  // Engine thruster trails
-  private readonly trailGeometry: THREE.BufferGeometry;
-  private readonly trailPositions: Float32Array;
-  private readonly trailColors: Float32Array;
-  private readonly trailLines: THREE.LineSegments;
+  // Voxelized stepped thruster exhaust trail blocks
+  private readonly trailInstanced: THREE.InstancedMesh;
 
   private readonly drones: DroneUnit[] = [];
   private readonly dummy = new THREE.Object3D();
   private readonly colorTmp = new THREE.Color();
   private readonly tangentTmp = new THREE.Vector3();
+  private readonly dirTmp = new THREE.Vector3();
+  private readonly midTmp = new THREE.Vector3();
+  private readonly upAxis = new THREE.Vector3(0, 1, 0);
+  private readonly quatTmp = new THREE.Quaternion();
 
   constructor() {
-    const geo = createVoxelDroneGeometry();
-    const mat = new THREE.MeshStandardMaterial({
-      roughness: 0.32,
-      metalness: 0.72,
-      emissive: 0x16243b,
-    });
-
-    this.instanced = new THREE.InstancedMesh(geo, mat, MAX_DRONES);
-    this.instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.instanced.frustumCulled = false;
-    this.instanced.count = 0;
-    this.group.add(this.instanced);
-
-    // Mining laser beam lines (HDR bright for bloom!)
-    this.beamPositions = new Float32Array(MAX_DRONES * 6);
-    this.beamColors = new Float32Array(MAX_DRONES * 6);
-    this.beamGeometry = new THREE.BufferGeometry();
-    this.beamGeometry.setAttribute('position', new THREE.BufferAttribute(this.beamPositions, 3));
-    this.beamGeometry.setAttribute('color', new THREE.BufferAttribute(this.beamColors, 3));
-
-    const beamMat = new THREE.LineBasicMaterial({
+    this.sharedHullMat = createVoxelShipMaterial(QUARTER_VOXEL);
+    this.sharedEmissiveMat = new THREE.MeshBasicMaterial({
       vertexColors: true,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
       toneMapped: false,
     });
-    this.beamLines = new THREE.LineSegments(this.beamGeometry, beamMat);
-    this.beamLines.frustumCulled = false;
-    this.group.add(this.beamLines);
 
-    // Glowing thruster trail lines streaming behind each ship
-    this.trailPositions = new Float32Array(MAX_DRONES * 6);
-    this.trailColors = new Float32Array(MAX_DRONES * 6);
-    this.trailGeometry = new THREE.BufferGeometry();
-    this.trailGeometry.setAttribute('position', new THREE.BufferAttribute(this.trailPositions, 3));
-    this.trailGeometry.setAttribute('color', new THREE.BufferAttribute(this.trailColors, 3));
+    const meshes = {} as Record<DroneArchetype, ArchetypeMeshes>;
+    for (const arch of ARCHETYPES) {
+      const built = buildDroneArchetypeModel(arch);
+      const solidGeo = built.solid ?? new THREE.BoxGeometry(QUARTER_VOXEL, QUARTER_VOXEL, QUARTER_VOXEL);
+      const solid = new THREE.InstancedMesh(solidGeo, this.sharedHullMat, MAX_DRONES);
+      solid.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      solid.frustumCulled = false;
+      solid.castShadow = true;
+      solid.receiveShadow = true;
+      solid.count = 0;
+      this.group.add(solid);
 
-    const trailMat = new THREE.LineBasicMaterial({
-      vertexColors: true,
+      let emissive: THREE.InstancedMesh | null = null;
+      if (built.emissive) {
+        emissive = new THREE.InstancedMesh(built.emissive, this.sharedEmissiveMat, MAX_DRONES);
+        emissive.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        emissive.frustumCulled = false;
+        emissive.count = 0;
+        this.group.add(emissive);
+      }
+
+      meshes[arch] = { solid, emissive };
+    }
+    this.archetypeMeshes = meshes;
+
+    // Voxelized mining laser beams: 1/8-voxel square prism oriented along +Y
+    const beamGeo = new THREE.BoxGeometry(EIGHTH_VOXEL, 1, EIGHTH_VOXEL);
+    const beamMat = new THREE.MeshBasicMaterial({
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
+      depthWrite: false,
       toneMapped: false,
     });
-    this.trailLines = new THREE.LineSegments(this.trailGeometry, trailMat);
-    this.trailLines.frustumCulled = false;
-    this.group.add(this.trailLines);
+    this.beamInstanced = new THREE.InstancedMesh(beamGeo, beamMat, MAX_DRONES);
+    this.beamInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.beamInstanced.frustumCulled = false;
+    this.beamInstanced.count = 0;
+    this.group.add(this.beamInstanced);
+
+    // Voxelized thruster trails: stepped sub-voxel exhaust blocks behind each drone
+    const trailGeo = new THREE.BoxGeometry(1, 1, 1);
+    const trailMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.trailInstanced = new THREE.InstancedMesh(trailGeo, trailMat, MAX_DRONES * TRAIL_SEGMENTS);
+    this.trailInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.trailInstanced.frustumCulled = false;
+    this.trailInstanced.count = 0;
+    this.group.add(this.trailInstanced);
   }
 
   syncFleet(config: DroneSwarmConfig): void {
@@ -180,12 +249,6 @@ export class DroneSystem {
 
     for (let i = 0; i < this.drones.length; i++) {
       this.drones[i].archetype = desired[i];
-      this.colorTmp.setHex(ARCHETYPE_COLORS[desired[i]]);
-      this.instanced.setColorAt(i, this.colorTmp);
-    }
-    this.instanced.count = this.drones.length;
-    if (this.instanced.instanceColor) {
-      this.instanced.instanceColor.needsUpdate = true;
     }
   }
 
@@ -196,18 +259,30 @@ export class DroneSystem {
     onStrike: (event: DroneStrikeEvent) => void,
   ): void {
     if (this.drones.length === 0) {
-      this.beamGeometry.setDrawRange(0, 0);
-      this.trailGeometry.setDrawRange(0, 0);
+      for (const arch of ARCHETYPES) {
+        this.archetypeMeshes[arch].solid.count = 0;
+        if (this.archetypeMeshes[arch].emissive) {
+          this.archetypeMeshes[arch].emissive!.count = 0;
+        }
+      }
+      this.beamInstanced.count = 0;
+      this.trailInstanced.count = 0;
       return;
     }
 
     const bodyRadius = world.currentBody?.radius ?? 5;
     const baseOrbit = bodyRadius + 2.8;
     const speedBoost = config.frenzyActive ? 1.8 : 1.0;
-    // Keep thruster tails slightly longer on giant worlds so the 1.0x-scale swarm stays readable as glowing fireflies
-    const trailBoost = 1 + Math.min(1.4, bodyRadius * 0.015);
-    let beamVerts = 0;
-    let trailVerts = 0;
+    const trailSpacing = 0.65 + Math.min(0.6, bodyRadius * 0.008);
+
+    const archCounts: Record<DroneArchetype, number> = {
+      scout: 0,
+      barge: 0,
+      trench: 0,
+      seeker: 0,
+    };
+    let beamCount = 0;
+    let trailCount = 0;
 
     for (let i = 0; i < this.drones.length; i++) {
       const d = this.drones[i];
@@ -222,33 +297,43 @@ export class DroneSystem {
 
       d.pos.set(cosA * r, sinA * sinI * r, sinA * cosI * r);
 
-      // Compute velocity tangent for sleek thruster tail
-      this.tangentTmp.set(-sinA, cosA * sinI, cosA * cosI).normalize();
-      const tailLen = (2.6 + d.orbitSpeed * 2.2) * trailBoost;
-      const tBase = trailVerts * 3;
-      this.trailPositions[tBase] = d.pos.x;
-      this.trailPositions[tBase + 1] = d.pos.y;
-      this.trailPositions[tBase + 2] = d.pos.z;
-      this.trailPositions[tBase + 3] = d.pos.x - this.tangentTmp.x * tailLen;
-      this.trailPositions[tBase + 4] = d.pos.y - this.tangentTmp.y * tailLen;
-      this.trailPositions[tBase + 5] = d.pos.z - this.tangentTmp.z * tailLen;
-
-      // Bright cyan-blue engine plume fading to dark tail
-      this.trailColors[tBase] = config.frenzyActive ? 1.7 : 0.55;
-      this.trailColors[tBase + 1] = config.frenzyActive ? 1.3 : 1.35;
-      this.trailColors[tBase + 2] = config.frenzyActive ? 0.35 : 1.85;
-      this.trailColors[tBase + 3] = 0.04;
-      this.trailColors[tBase + 4] = 0.08;
-      this.trailColors[tBase + 5] = 0.18;
-      trailVerts += 2;
-
-      // True constant 1.0x world-space hull scale relative to 1x1x1 voxels so giant bodies dwarf the fleet
-      const unitScale = d.archetype === 'barge' ? 1.45 : d.archetype === 'trench' ? 1.25 : 0.92;
+      // True constant 1.0x world-space scale — all 4 archetypes share the exact 1/4-voxel grid!
       this.dummy.position.copy(d.pos);
       this.dummy.lookAt(0, 0, 0);
-      this.dummy.scale.setScalar(unitScale);
+      this.dummy.scale.setScalar(1.0);
       this.dummy.updateMatrix();
-      this.instanced.setMatrixAt(i, this.dummy.matrix);
+
+      const slot = archCounts[d.archetype]++;
+      const bucket = this.archetypeMeshes[d.archetype];
+      bucket.solid.setMatrixAt(slot, this.dummy.matrix);
+      if (bucket.emissive) {
+        bucket.emissive.setMatrixAt(slot, this.dummy.matrix);
+      }
+
+      // Stepped voxel thruster exhaust blocks trailing along the velocity tangent
+      this.tangentTmp.set(-sinA, cosA * sinI, cosA * cosI).normalize();
+      for (let s = 0; s < TRAIL_SEGMENTS; s++) {
+        const distBack = (s + 1) * trailSpacing;
+        const cubeSize = s === 0 ? QUARTER_VOXEL : EIGHTH_VOXEL;
+        this.dummy.position.set(
+          d.pos.x - this.tangentTmp.x * distBack,
+          d.pos.y - this.tangentTmp.y * distBack,
+          d.pos.z - this.tangentTmp.z * distBack,
+        );
+        this.dummy.rotation.set(0, d.orbitAngle, 0);
+        this.dummy.scale.setScalar(cubeSize);
+        this.dummy.updateMatrix();
+        this.trailInstanced.setMatrixAt(trailCount, this.dummy.matrix);
+
+        const fade = 1.0 - s * 0.34;
+        if (config.frenzyActive) {
+          this.colorTmp.setRGB(1.7 * fade, 1.35 * fade, 0.38 * fade);
+        } else {
+          this.colorTmp.setHex(ARCHETYPE_COLORS[d.archetype]).multiplyScalar(1.45 * fade);
+        }
+        this.trailInstanced.setColorAt(trailCount, this.colorTmp);
+        trailCount++;
+      }
 
       d.cooldown -= dt;
       if (d.beamTimer > 0) d.beamTimer -= dt;
@@ -293,49 +378,70 @@ export class DroneSystem {
       }
 
       if (d.beamTimer > 0 && d.targetPos) {
-        const base = beamVerts * 3;
-        this.beamPositions[base] = d.pos.x;
-        this.beamPositions[base + 1] = d.pos.y;
-        this.beamPositions[base + 2] = d.pos.z;
-        this.beamPositions[base + 3] = d.targetPos.x;
-        this.beamPositions[base + 4] = d.targetPos.y;
-        this.beamPositions[base + 5] = d.targetPos.z;
+        this.dirTmp.subVectors(d.targetPos, d.pos);
+        const len = this.dirTmp.length();
+        if (len > 0.01) {
+          this.midTmp.addVectors(d.pos, d.targetPos).multiplyScalar(0.5);
+          this.quatTmp.setFromUnitVectors(this.upAxis, this.dirTmp.normalize());
+          const beamThickness = d.archetype === 'barge' ? 2.0 : 1.0; // 1/4 voxel for barge, 1/8 voxel for others
 
-        // Warm HDR amber-gold mining lasers (or blazing gold in Swarm Frenzy)
-        this.colorTmp.setHex(
-          config.frenzyActive
-            ? 0xffe45e
-            : d.archetype === 'scout'
-              ? 0xffa94d
-              : ARCHETYPE_COLORS[d.archetype],
-        );
-        this.beamColors[base] = this.colorTmp.r * 1.5;
-        this.beamColors[base + 1] = this.colorTmp.g * 1.5;
-        this.beamColors[base + 2] = this.colorTmp.b * 1.5;
-        this.beamColors[base + 3] = 1.9;
-        this.beamColors[base + 4] = 1.75;
-        this.beamColors[base + 5] = 1.3;
+          this.dummy.position.copy(this.midTmp);
+          this.dummy.quaternion.copy(this.quatTmp);
+          this.dummy.scale.set(beamThickness, len, beamThickness);
+          this.dummy.updateMatrix();
+          this.beamInstanced.setMatrixAt(beamCount, this.dummy.matrix);
 
-        beamVerts += 2;
+          this.colorTmp
+            .setHex(
+              config.frenzyActive
+                ? 0xffe45e
+                : d.archetype === 'scout'
+                  ? 0xffa94d
+                  : ARCHETYPE_COLORS[d.archetype],
+            )
+            .multiplyScalar(1.65);
+          this.beamInstanced.setColorAt(beamCount, this.colorTmp);
+          beamCount++;
+        }
       }
     }
 
-    this.instanced.instanceMatrix.needsUpdate = true;
-    this.beamGeometry.setDrawRange(0, beamVerts);
-    (this.beamGeometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (this.beamGeometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    for (const arch of ARCHETYPES) {
+      const bucket = this.archetypeMeshes[arch];
+      bucket.solid.count = archCounts[arch];
+      bucket.solid.instanceMatrix.needsUpdate = true;
+      if (bucket.emissive) {
+        bucket.emissive.count = archCounts[arch];
+        bucket.emissive.instanceMatrix.needsUpdate = true;
+      }
+    }
 
-    this.trailGeometry.setDrawRange(0, trailVerts);
-    (this.trailGeometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (this.trailGeometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    this.beamInstanced.count = beamCount;
+    this.beamInstanced.instanceMatrix.needsUpdate = true;
+    if (this.beamInstanced.instanceColor) {
+      this.beamInstanced.instanceColor.needsUpdate = true;
+    }
+
+    this.trailInstanced.count = trailCount;
+    this.trailInstanced.instanceMatrix.needsUpdate = true;
+    if (this.trailInstanced.instanceColor) {
+      this.trailInstanced.instanceColor.needsUpdate = true;
+    }
   }
 
   dispose(): void {
-    this.instanced.geometry.dispose();
-    (this.instanced.material as THREE.Material).dispose();
-    this.beamGeometry.dispose();
-    (this.beamLines.material as THREE.Material).dispose();
-    this.trailGeometry.dispose();
-    (this.trailLines.material as THREE.Material).dispose();
+    for (const arch of ARCHETYPES) {
+      const bucket = this.archetypeMeshes[arch];
+      bucket.solid.geometry.dispose();
+      if (bucket.emissive) {
+        bucket.emissive.geometry.dispose();
+      }
+    }
+    this.sharedHullMat.dispose();
+    this.sharedEmissiveMat.dispose();
+    this.beamInstanced.geometry.dispose();
+    (this.beamInstanced.material as THREE.Material).dispose();
+    this.trailInstanced.geometry.dispose();
+    (this.trailInstanced.material as THREE.Material).dispose();
   }
 }

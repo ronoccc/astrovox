@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { VoxelWorld } from '../engine/VoxelWorld';
 import { MaterialId } from '../engine/VoxelConstants';
+import {
+  createVoxelRingGeometry,
+  EIGHTH_VOXEL,
+  QUARTER_VOXEL,
+  VoxelGrid,
+} from '../engine/VoxelModelBuilder';
 import { CELESTIAL_BODIES, getBodyById } from '../game/CelestialBodies';
 
 describe('VoxelWorld & 1x1x1 Base Unit Scale Engine', () => {
@@ -87,5 +93,33 @@ describe('VoxelWorld & 1x1x1 Base Unit Scale Engine', () => {
     }
     expect(foundRing).toBe(true);
     world.clear();
+  });
+
+  it('builds face-culled sub-voxel ship models and stepped voxel rings on exact voxel fractions', () => {
+    const grid = new VoxelGrid();
+    // 2 adjacent solid cells should share 1 internal face -> 10 exposed faces * 4 verts = 40 verts
+    grid.set(0, 0, 0, 0x4b5b76);
+    grid.set(1, 0, 0, 0x4b5b76);
+    // 1 adjacent emissive thruster cell
+    grid.set(-1, 0, 0, 0x38bdf8, true, 1.5);
+
+    const built = grid.build(QUARTER_VOXEL);
+    expect(built.solid).not.toBeNull();
+    expect(built.emissive).not.toBeNull();
+    // Solid cell (0,0,0) has 2 occluded faces (+X solid, -X emissive), (1,0,0) has 1 (-X solid) -> 9 faces * 4 = 36 verts
+    expect(built.solid!.attributes.position.count).toBe(36);
+    built.solid!.computeBoundingBox();
+    const size = new THREE.Vector3();
+    built.solid!.boundingBox!.getSize(size);
+    expect(size.x).toBeCloseTo(2 * QUARTER_VOXEL, 5);
+    expect(size.y).toBeCloseTo(QUARTER_VOXEL, 5);
+    expect(size.z).toBeCloseTo(QUARTER_VOXEL, 5);
+
+    const ring = createVoxelRingGeometry(2.0, 3.0, EIGHTH_VOXEL, 0xfb923c, 1.4);
+    expect(ring.attributes.position.count).toBeGreaterThan(0);
+
+    built.solid!.dispose();
+    built.emissive!.dispose();
+    ring.dispose();
   });
 });

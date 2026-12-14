@@ -13,6 +13,13 @@ import { DroneSystem } from './DroneSystem';
 import { MothershipSystem } from './MothershipSystem';
 import { ParticleSystem } from './ParticleSystem';
 import { MATERIALS, MaterialId } from './VoxelConstants';
+import {
+  createVoxelRingGeometry,
+  EIGHTH_VOXEL,
+  HALF_VOXEL,
+  QUARTER_VOXEL,
+  VoxelGrid,
+} from './VoxelModelBuilder';
 import { VoxelHit } from './VoxelRaycaster';
 import { VoxelWorld } from './VoxelWorld';
 
@@ -49,8 +56,9 @@ export class SceneManager {
   private readonly coreLight: THREE.PointLight;
   private readonly ambientLight: THREE.HemisphereLight;
   private coreGlowSprite: THREE.Sprite;
+  private coreHaloRing: THREE.Mesh;
   private scaleReferenceMesh: THREE.Mesh;
-  private ambientDust: THREE.Points | null = null;
+  private ambientDust: THREE.InstancedMesh | null = null;
   private starfield: THREE.Points;
 
   // Black hole implosion visuals & state
@@ -63,17 +71,19 @@ export class SceneManager {
   private implosionSnapped = false;
   private implosionPeakRadius = 4;
 
-  // Mining beam & reticle visuals
+  // Mining beam & reticle visuals (100% voxel-scale prisms, pulse rings & nested cubes)
   private readonly beamGroup = new THREE.Group();
   private readonly beamCore: THREE.Mesh;
   private readonly beamGlow: THREE.Mesh;
+  private readonly beamRings: THREE.Mesh[] = [];
   private readonly impactGlow: THREE.Mesh;
+  private readonly impactCore: THREE.Mesh;
   private readonly reticleMesh: THREE.LineSegments;
   private readonly damageScorchMesh: THREE.Mesh;
 
-  // On-planet Tectonic Weakpoint & Volatile Pocket mechanics
+  // On-planet Tectonic Weakpoint & Volatile Pocket mechanics (voxel corner-bracket cage + core cube)
   private readonly weakpointGroup = new THREE.Group();
-  private readonly weakpointRing: THREE.LineSegments;
+  private readonly weakpointRing: THREE.Mesh;
   private readonly weakpointCore: THREE.Mesh;
   private weakpointPos: THREE.Vector3 | null = null;
   private weakpointLife = 0;
@@ -105,7 +115,6 @@ export class SceneManager {
   private maxDistance = 60;
   private autoRotate = true;
   private modalOpen = false;
-  private dustSpriteTexture: THREE.Texture | null = null;
   private shakeIntensity = 0;
 
   // Input state
@@ -223,9 +232,22 @@ export class SceneManager {
     this.coreLight.position.set(0, 0, 0);
     this.scene.add(this.coreLight);
 
-    // Procedural radial core heartbeat glow halo
+    // Procedural subtle core heartbeat glow + stepped voxel core energy halo
     this.coreGlowSprite = this.createCoreGlowSprite();
     this.scene.add(this.coreGlowSprite);
+    this.coreHaloRing = new THREE.Mesh(
+      createVoxelRingGeometry(4.2, 5.2, QUARTER_VOXEL, 0xffffff, 1.35),
+      new THREE.MeshBasicMaterial({
+        color: 0xff5a8a,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.scene.add(this.coreHaloRing);
 
     // True 1:1 Scale Reference Companion (exact 9-voxel diameter Tier 1 Pebble-7 floating beside larger bodies!)
     this.scaleReferenceMesh = this.createScaleReferenceMesh();
@@ -250,37 +272,68 @@ export class SceneManager {
     this.scene.add(this.drones.group);
     this.scene.add(this.mothership.group);
 
-    // Mining beam meshes (unit cylinder along +Y, oriented dynamically)
-    const coreGeo = new THREE.CylinderGeometry(0.08, 0.08, 1, 8, 1, true);
+    // Voxel-scale mining beam meshes (square prisms along +Y, oriented dynamically)
+    const coreGeo = new THREE.BoxGeometry(EIGHTH_VOXEL, 1, EIGHTH_VOXEL);
     const coreMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.96,
       depthWrite: false,
+      toneMapped: false,
     });
     this.beamCore = new THREE.Mesh(coreGeo, coreMat);
 
-    const glowGeo = new THREE.CylinderGeometry(0.24, 0.28, 1, 10, 1, true);
+    const glowGeo = new THREE.BoxGeometry(QUARTER_VOXEL * 1.5, 1, QUARTER_VOXEL * 1.5);
     const glowMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
       opacity: 0.42,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
+      toneMapped: false,
     });
     this.beamGlow = new THREE.Mesh(glowGeo, glowMat);
 
-    const impactGeo = new THREE.SphereGeometry(0.45, 12, 12);
+    // 3 stepped voxel energy rings traveling from Mothership emitter to impact voxel
+    const pulseRingGeo = createVoxelRingGeometry(1.6, 2.5, EIGHTH_VOXEL, 0xffffff, 1.45);
+    const pulseRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    for (let i = 0; i < 3; i++) {
+      const ring = new THREE.Mesh(pulseRingGeo, pulseRingMat);
+      this.beamRings.push(ring);
+      this.beamGroup.add(ring);
+    }
+
+    // Nested rotating voxel impact cubes (1/2-voxel outer plasma + 1/4-voxel white-hot core)
+    const impactGeo = new THREE.BoxGeometry(HALF_VOXEL, HALF_VOXEL, HALF_VOXEL);
     const impactMat = new THREE.MeshBasicMaterial({
       color: 0x7dd3fc,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.72,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
+      toneMapped: false,
     });
     this.impactGlow = new THREE.Mesh(impactGeo, impactMat);
 
-    this.beamGroup.add(this.beamCore, this.beamGlow, this.impactGlow);
+    const impactCoreGeo = new THREE.BoxGeometry(QUARTER_VOXEL, QUARTER_VOXEL, QUARTER_VOXEL);
+    const impactCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.impactCore = new THREE.Mesh(impactCoreGeo, impactCoreMat);
+
+    this.beamGroup.add(this.beamCore, this.beamGlow, this.impactGlow, this.impactCore);
     this.beamGroup.visible = false;
     this.scene.add(this.beamGroup);
 
@@ -310,23 +363,34 @@ export class SceneManager {
     this.damageScorchMesh.visible = false;
     this.scene.add(this.damageScorchMesh);
 
-    // Tectonic Weakpoint marker (glowing rotating octahedron wireframe + HDR gold-violet core)
-    const wpEdges = new THREE.EdgesGeometry(new THREE.OctahedronGeometry(1.15, 0));
-    this.weakpointRing = new THREE.LineSegments(
-      wpEdges,
-      new THREE.LineBasicMaterial({
-        color: 0xfde047,
+    // Tectonic Weakpoint marker (1/4-voxel corner-bracket framing cage + rotating 1/2-voxel HDR core)
+    const wpGrid = new VoxelGrid();
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          wpGrid.set(sx * 2, sy * 2, sz * 2, 0xfde047, true, 1.55);
+          wpGrid.set(sx * 1, sy * 2, sz * 2, 0xfde047, true, 1.35);
+          wpGrid.set(sx * 2, sy * 1, sz * 2, 0xfde047, true, 1.35);
+          wpGrid.set(sx * 2, sy * 2, sz * 1, 0xfde047, true, 1.35);
+        }
+      }
+    }
+    const wpBracketGeo = wpGrid.build(QUARTER_VOXEL).emissive ?? new THREE.BoxGeometry(1, 1, 1);
+    this.weakpointRing = new THREE.Mesh(
+      wpBracketGeo,
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
         transparent: true,
         opacity: 0.95,
         toneMapped: false,
       }),
     );
     this.weakpointCore = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.55, 0),
+      new THREE.BoxGeometry(HALF_VOXEL, HALF_VOXEL, HALF_VOXEL),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0xff52b8).multiplyScalar(1.5),
+        color: new THREE.Color(0xff52b8).multiplyScalar(1.55),
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         toneMapped: false,
@@ -399,14 +463,14 @@ export class SceneManager {
     disk: THREE.Mesh;
     ring: THREE.Mesh;
   } {
-    // 1. Stepped pitch-black voxel sphere (unit radius ~1.0, built from 0.28-unit voxel blocks)
-    const unit = 0.28;
+    // 1. Stepped pitch-black voxel sphere built strictly on the 1/4-voxel (0.25) grid
+    const unit = QUARTER_VOXEL;
     const horizonBoxes: THREE.BufferGeometry[] = [];
-    for (let y = -3; y <= 3; y++) {
-      for (let z = -3; z <= 3; z++) {
-        for (let x = -3; x <= 3; x++) {
+    for (let y = -4; y <= 4; y++) {
+      for (let z = -4; z <= 4; z++) {
+        for (let x = -4; x <= 4; x++) {
           const d = Math.sqrt(x * x + y * y + z * z);
-          if (d <= 3.35 && d >= 2.1) {
+          if (d <= 4.1 && d >= 2.7) {
             const b = new THREE.BoxGeometry(unit, unit, unit);
             b.translate(x * unit, y * unit, z * unit);
             horizonBoxes.push(b);
@@ -418,32 +482,31 @@ export class SceneManager {
     horizonBoxes.forEach((b) => b.dispose());
     const horizon = new THREE.Mesh(horizonGeo, new THREE.MeshBasicMaterial({ color: 0x020308 }));
 
-    // 2. Stepped glowing golden-amber voxel accretion disk
+    // 2. Stepped glowing golden-amber voxel accretion disk on the exact 1/4-voxel grid
     const diskBoxes: THREE.BufferGeometry[] = [];
     const diskColors: number[] = [];
-    const cInner = new THREE.Color(0xffe45e).multiplyScalar(1.3);
-    const cOuter = new THREE.Color(0xff5a1f).multiplyScalar(1.15);
+    const cInner = new THREE.Color(0xffe45e).multiplyScalar(1.35);
+    const cOuter = new THREE.Color(0xff5a1f).multiplyScalar(1.18);
     const tmpC = new THREE.Color();
-    const dUnit = 0.22;
-    for (let z = -11; z <= 11; z++) {
-      for (let x = -11; x <= 11; x++) {
+    const dUnit = QUARTER_VOXEL;
+    for (let z = -10; z <= 10; z++) {
+      for (let x = -10; x <= 10; x++) {
         const d = Math.sqrt(x * x + z * z);
-        if (d < 5.4 || d > 11.2) continue;
-        // Spiral density gap so disk looks like swirling voxel debris
+        if (d < 5.0 || d > 10.2) continue;
         const angle = Math.atan2(z, x);
         const spiral = Math.sin(angle * 3.0 + d * 0.9);
         if (spiral < -0.45) continue;
-        const b = new THREE.BoxGeometry(dUnit * 0.92, dUnit * 0.6, dUnit * 0.92);
-        const yOff = Math.sin(angle * 2.0 + d * 0.5) * dUnit * 0.45;
+        const b = new THREE.BoxGeometry(dUnit, dUnit * 0.5, dUnit);
+        const yOff = Math.round(Math.sin(angle * 2.0 + d * 0.5)) * (dUnit * 0.5);
         b.translate(x * dUnit, yOff, z * dUnit);
-        const t = (d - 5.4) / 5.8;
+        const t = (d - 5.0) / 5.2;
         tmpC.lerpColors(cInner, cOuter, t);
         const vCount = b.attributes.position.count;
         for (let k = 0; k < vCount; k++) diskColors.push(tmpC.r, tmpC.g, tmpC.b);
         diskBoxes.push(b);
       }
     }
-    const diskGeo = mergeGeometries(diskBoxes, false) ?? new THREE.BoxGeometry(1, 0.2, 1);
+    const diskGeo = mergeGeometries(diskBoxes, false) ?? new THREE.BoxGeometry(1, 0.25, 1);
     diskBoxes.forEach((b) => b.dispose());
     diskGeo.setAttribute('color', new THREE.Float32BufferAttribute(diskColors, 3));
     const disk = new THREE.Mesh(
@@ -455,24 +518,12 @@ export class SceneManager {
     );
     disk.rotation.x = Math.PI * 0.14;
 
-    // 3. Stepped glowing violet voxel photon lensing ring (billboards toward camera)
-    const ringBoxes: THREE.BufferGeometry[] = [];
-    const rUnit = 0.2;
-    for (let y = -7; y <= 7; y++) {
-      for (let x = -7; x <= 7; x++) {
-        const d = Math.sqrt(x * x + y * y);
-        if (d < 5.4 || d > 6.7) continue;
-        const b = new THREE.BoxGeometry(rUnit * 0.9, rUnit * 0.9, rUnit * 0.9);
-        b.translate(x * rUnit, y * rUnit, 0);
-        ringBoxes.push(b);
-      }
-    }
-    const ringGeo = mergeGeometries(ringBoxes, false) ?? new THREE.BoxGeometry(1, 1, 0.2);
-    ringBoxes.forEach((b) => b.dispose());
+    // 3. Stepped glowing violet voxel photon lensing ring on the exact 1/4-voxel grid
+    const ringGeo = createVoxelRingGeometry(4.6, 5.7, QUARTER_VOXEL, 0xc084fc, 1.35);
     const ring = new THREE.Mesh(
       ringGeo,
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0xc084fc).multiplyScalar(1.3),
+        vertexColors: true,
         toneMapped: false,
       }),
     );
@@ -553,48 +604,45 @@ export class SceneManager {
       this.ambientDust = null;
     }
 
-    const count = 320;
-    const positions = new Float32Array(count * 3);
-    const inner = body.radius * 1.25;
+    // Crisp tumbling 1/4-voxel & 1/8-voxel space dust motes orbiting the body (zero blurry circles)
+    const count = 260;
+    const inner = body.radius * 1.28;
     const span = Math.max(8, body.radius * 1.15);
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const mat = new THREE.MeshBasicMaterial({
+      color: body.atmosphereColor,
+      transparent: true,
+      opacity: 0.62,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const inst = new THREE.InstancedMesh(geo, mat, count);
+    const dummy = new THREE.Object3D();
+    const tmpColor = new THREE.Color();
+    const baseColor = new THREE.Color(body.atmosphereColor);
+    const largeMote = body.radius >= 20 ? HALF_VOXEL : QUARTER_VOXEL;
+    const smallMote = body.radius >= 20 ? QUARTER_VOXEL : EIGHTH_VOXEL;
 
     for (let i = 0; i < count; i++) {
       const r = inner + Math.random() * span;
       const u = Math.random() * 2 - 1;
       const theta = Math.random() * Math.PI * 2;
       const s = Math.sqrt(1 - u * u);
-      positions[i * 3] = r * s * Math.cos(theta);
-      positions[i * 3 + 1] = r * u;
-      positions[i * 3 + 2] = r * s * Math.sin(theta);
-    }
+      dummy.position.set(r * s * Math.cos(theta), r * u, r * s * Math.sin(theta));
+      dummy.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      dummy.scale.setScalar(i % 4 === 0 ? largeMote : smallMote);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
 
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    if (!this.dustSpriteTexture) {
-      const c = document.createElement('canvas');
-      c.width = 64;
-      c.height = 64;
-      const ctx = c.getContext('2d');
-      if (ctx) {
-        const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-        g.addColorStop(0, 'rgba(255,255,255,1)');
-        g.addColorStop(0.45, 'rgba(255,255,255,0.45)');
-        g.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, 64, 64);
-      }
-      this.dustSpriteTexture = new THREE.CanvasTexture(c);
+      const brightness = 0.55 + Math.random() * 0.7;
+      tmpColor.copy(baseColor).multiplyScalar(brightness);
+      inst.setColorAt(i, tmpColor);
     }
-    const mat = new THREE.PointsMaterial({
-      color: body.atmosphereColor,
-      map: this.dustSpriteTexture,
-      size: Math.max(0.55, body.radius * 0.038),
-      transparent: true,
-      opacity: 0.55,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    this.ambientDust = new THREE.Points(geo, mat);
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+
+    this.ambientDust = inst;
     this.scene.add(this.ambientDust);
   }
 
@@ -650,7 +698,10 @@ export class SceneManager {
     this.coreLight.color.setHex(body.coreGlowColor);
     this.coreLight.distance = body.radius * 4.5;
     (this.coreGlowSprite.material as THREE.SpriteMaterial).color.setHex(body.coreGlowColor);
-    this.coreGlowSprite.scale.setScalar(body.coreRadius * 3.6);
+    (this.coreGlowSprite.material as THREE.SpriteMaterial).opacity = 0.36;
+    this.coreGlowSprite.scale.setScalar(body.coreRadius * 2.6);
+    (this.coreHaloRing.material as THREE.MeshBasicMaterial).color.setHex(body.coreGlowColor);
+    this.coreHaloRing.scale.setScalar(Math.max(0.75, body.coreRadius * 0.85));
     this.ambientLight.groundColor.setHex(body.ambientTint);
 
     // Fit real-time PCF shadow frustum snugly around current celestial body for crisp stepped voxel shadows
@@ -1311,8 +1362,27 @@ export class SceneManager {
         this.particles.spawnVoxelBurst(b.x, b.y, b.z, def.color, isCrit ? 4 : 2, isCrit ? 1.3 : 1);
       }
 
-      const primaryGroup = MATERIALS[res.broken[0].material].shaderGroup;
-      audioManager.playVoxelPop(hasRare, res.hitCore, primaryGroup);
+      // Pick the highest-priority broken material so rare gems/crystals/ores always sing through stone AoE
+      const groupPriority: Record<string, number> = {
+        stone: 0,
+        metal: 1,
+        magma: 2,
+        oreRock: 3,
+        crystal: 4,
+        gem: 5,
+      };
+      let featuredMat = res.broken[0].material;
+      let featuredScore = -1;
+      for (const b of res.broken) {
+        const def = MATERIALS[b.material];
+        const score = b.material === MaterialId.CoreMatter ? 10 : (groupPriority[def.shaderGroup] ?? 0);
+        if (score > featuredScore) {
+          featuredScore = score;
+          featuredMat = b.material;
+        }
+      }
+      const primaryGroup = MATERIALS[featuredMat].shaderGroup;
+      audioManager.playVoxelPop(hasRare, res.hitCore, primaryGroup, featuredMat);
       this.mothership.triggerCollectorPulse();
 
       // Track proximity to core for Core Exposure Escalation lighting!
@@ -1522,18 +1592,18 @@ export class SceneManager {
     const len = dir.length();
     const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
 
-    const quat = new THREE.Quaternion().setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      dir.clone().normalize(),
-    );
+    const now = performance.now();
+    const unitDir = dir.clone().normalize();
+    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), unitDir);
 
-    const beamThickness = Math.max(0.7, Math.min(3.5, this.distance * 0.03));
+    // Quantize beam thickness to clean voxel steps (1x = 1/8 core, 1.5x, 2x = 1/4 core)
+    const beamStep = this.distance > 48 ? 2.0 : this.distance > 26 ? 1.5 : 1.0;
 
     this.beamCore.position.copy(mid);
     this.beamCore.quaternion.copy(quat);
-    this.beamCore.scale.set(beamThickness, len, beamThickness);
+    this.beamCore.scale.set(beamStep, len, beamStep);
 
-    const pulse = 1 + Math.sin(performance.now() * 0.03) * 0.18;
+    const pulse = 1 + Math.sin(now * 0.03) * 0.14;
     const heat = this.store.telemetry.comboHeat;
     const rad = this.store.getStats().miningRadius;
     const beamHex =
@@ -1546,13 +1616,35 @@ export class SceneManager {
             : 0x38bdf8;
     (this.beamGlow.material as THREE.MeshBasicMaterial).color.setHex(beamHex);
     (this.impactGlow.material as THREE.MeshBasicMaterial).color.setHex(beamHex);
+    if (this.beamRings.length > 0) {
+      (this.beamRings[0].material as THREE.MeshBasicMaterial).color.setHex(beamHex);
+    }
 
     this.beamGlow.position.copy(mid);
     this.beamGlow.quaternion.copy(quat);
-    this.beamGlow.scale.set(beamThickness * pulse, len, beamThickness * pulse);
+    this.beamGlow.scale.set(beamStep * pulse, len, beamStep * pulse);
 
+    // Animate 3 stepped voxel energy rings streaming from Mothership emitter to impact voxel
+    const ringQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), unitDir);
+    const phaseBase = (now * 0.0028) % 1;
+    for (let i = 0; i < this.beamRings.length; i++) {
+      const t = (phaseBase + i / this.beamRings.length) % 1;
+      const ring = this.beamRings[i];
+      ring.position.lerpVectors(start, end, t);
+      ring.quaternion.copy(ringQuat);
+      ring.rotateZ(now * 0.005 + i * 1.1);
+      const ringScale = beamStep * (0.75 + Math.sin(t * Math.PI) * 0.55);
+      ring.scale.setScalar(ringScale);
+    }
+
+    // Rotating nested voxel impact cubes
     this.impactGlow.position.copy(end);
-    this.impactGlow.scale.setScalar(beamThickness * pulse * 1.15);
+    this.impactGlow.rotation.set(now * 0.006, now * 0.008, 0);
+    this.impactGlow.scale.setScalar(beamStep * pulse);
+
+    this.impactCore.position.copy(end);
+    this.impactCore.rotation.set(-now * 0.009, now * 0.007, now * 0.004);
+    this.impactCore.scale.setScalar(beamStep);
   }
 
   private syncTelemetry(): void {
@@ -1633,12 +1725,33 @@ export class SceneManager {
           this.store.pushToast('GOLDEN METEOR SHOWER', 'Click glowing golden meteors flying past!', '#fde047');
           audioManager.playUpgrade();
           const orbitDist = Math.max(10, body.radius * 1.65);
+          // Voxel-cluster Golden Meteor built strictly on the 1/2-voxel grid
+          const mUnit = body.radius >= 20 ? 1.0 : HALF_VOXEL;
           for (let i = 0; i < 4; i++) {
-            const mSize = Math.max(1.1, body.radius * 0.14);
+            const mGrid = new VoxelGrid();
+            for (let mz = -1; mz <= 1; mz++) {
+              for (let my = -1; my <= 1; my++) {
+                for (let mx = -1; mx <= 1; mx++) {
+                  const manhattan = Math.abs(mx) + Math.abs(my) + Math.abs(mz);
+                  if (manhattan <= 2) {
+                    const isCore = manhattan <= 1;
+                    mGrid.set(
+                      mx,
+                      my,
+                      mz,
+                      isCore ? 0xfff3a1 : 0xfde047,
+                      true,
+                      isCore ? 1.65 : 1.35,
+                    );
+                  }
+                }
+              }
+            }
+            const mGeo = mGrid.build(mUnit).emissive ?? new THREE.BoxGeometry(mUnit, mUnit, mUnit);
             const mesh = new THREE.Mesh(
-              new THREE.DodecahedronGeometry(mSize, 0),
+              mGeo,
               new THREE.MeshBasicMaterial({
-                color: new THREE.Color(0xfde047).multiplyScalar(1.35),
+                vertexColors: true,
                 toneMapped: false,
               }),
             );
@@ -1764,8 +1877,14 @@ export class SceneManager {
     this.coreLight.intensity = 5.5 + urgency * 5.5 + heartPulse * (1.4 + urgency * 1.8);
     const coreAlive = !this.world.coreShattered;
     this.coreGlowSprite.visible = coreAlive;
+    this.coreHaloRing.visible = coreAlive;
     if (coreAlive) {
-      this.coreGlowSprite.scale.setScalar(body.coreRadius * (3.4 + urgency * 1.2 + heartPulse * 0.5));
+      this.coreGlowSprite.scale.setScalar(body.coreRadius * (2.4 + urgency * 0.9 + heartPulse * 0.35));
+      this.coreHaloRing.rotation.x += dt * (0.7 + urgency * 1.4);
+      this.coreHaloRing.rotation.y -= dt * (1.1 + urgency * 1.8);
+      this.coreHaloRing.scale.setScalar(
+        Math.max(0.75, body.coreRadius * (0.85 + urgency * 0.2 + heartPulse * 0.06)),
+      );
     }
 
     // Update Tectonic Weakpoint & Volatile Cooldown

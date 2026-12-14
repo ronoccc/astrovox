@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+import {
+  createVoxelRingGeometry,
+  EIGHTH_VOXEL,
+  HALF_VOXEL,
+  QUARTER_VOXEL,
+  VOXEL_UNIT,
+} from './VoxelModelBuilder';
 
 interface DebrisParticle {
   active: boolean;
@@ -21,9 +28,11 @@ interface ShockwaveRing {
 }
 
 interface TransientBeam {
-  line: THREE.Line;
+  mesh: THREE.Mesh;
   age: number;
   life: number;
+  baseThickness: number;
+  length: number;
 }
 
 const MAX_PARTICLES = 700;
@@ -34,14 +43,17 @@ export class ParticleSystem {
   private readonly particles: DebrisParticle[] = [];
   private readonly dummy = new THREE.Object3D();
   private readonly colorTmp = new THREE.Color();
+  private readonly upAxis = new THREE.Vector3(0, 1, 0);
   private cursor = 0;
 
   private readonly rings: ShockwaveRing[] = [];
   private readonly transientBeams: TransientBeam[] = [];
-  private readonly ringGeo: THREE.RingGeometry;
+  private readonly ringGeo: THREE.BufferGeometry;
+  private readonly beamGeo: THREE.BoxGeometry;
 
   constructor() {
-    const geo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
+    // Unit 1x1x1 voxel geometry; every spawned particle uses exact voxel fractions (1/2, 1/4, 1/8)
+    const geo = new THREE.BoxGeometry(1, 1, 1);
     const mat = new THREE.MeshBasicMaterial({
       toneMapped: false,
     });
@@ -62,7 +74,7 @@ export class ParticleSystem {
         rotVel: new THREE.Vector3(),
         age: 0,
         life: 1,
-        baseScale: 1,
+        baseScale: QUARTER_VOXEL,
       });
       this.instanced.setMatrixAt(i, zeroMatrix);
       this.instanced.setColorAt(i, this.colorTmp.setHex(0xffffff));
@@ -71,7 +83,10 @@ export class ParticleSystem {
     if (this.instanced.instanceColor) this.instanced.instanceColor.needsUpdate = true;
     this.group.add(this.instanced);
 
-    this.ringGeo = new THREE.RingGeometry(0.78, 1.0, 32);
+    // Stepped voxel shockwave ring (unit outer radius ~1.0, built from 1/4-voxel blocks)
+    this.ringGeo = createVoxelRingGeometry(3.2, 4.1, QUARTER_VOXEL, 0xffffff, 1.35);
+    // Square-prism voxel transient beam (1/4-voxel cross-section)
+    this.beamGeo = new THREE.BoxGeometry(QUARTER_VOXEL, 1, QUARTER_VOXEL);
   }
 
   spawnVoxelBurst(x: number, y: number, z: number, colorHex: number, count = 3, speedScale = 1): void {
@@ -104,7 +119,8 @@ export class ParticleSystem {
       );
       p.age = 0;
       p.life = 0.45 + Math.random() * 0.45;
-      p.baseScale = 0.65 + Math.random() * 0.65;
+      // Clean sub-voxel chunks: either 1/2-voxel or 1/4-voxel cubes
+      p.baseScale = Math.random() < 0.45 ? HALF_VOXEL : QUARTER_VOXEL;
 
       this.instanced.setColorAt(idx, this.colorTmp);
     }
@@ -113,7 +129,7 @@ export class ParticleSystem {
     }
   }
 
-  /** Spawns bright HDR fiery impact sparks (like laser-on-rock splatter) */
+  /** Spawns bright HDR fiery impact sparks (1/8-voxel cubes) */
   spawnSparks(pos: THREE.Vector3, count = 6, colorHex = 0xffb84d): void {
     this.colorTmp.setHex(colorHex).multiplyScalar(1.85);
     for (let i = 0; i < count; i++) {
@@ -135,7 +151,7 @@ export class ParticleSystem {
       p.rotVel.set(12, 12, 12);
       p.age = 0;
       p.life = 0.18 + Math.random() * 0.22;
-      p.baseScale = 0.28 + Math.random() * 0.24;
+      p.baseScale = EIGHTH_VOXEL;
 
       this.instanced.setColorAt(idx, this.colorTmp);
     }
@@ -144,9 +160,11 @@ export class ParticleSystem {
     }
   }
 
-  /** Spawns glowing vortex particles spiraling INWARD into the black hole at (0,0,0) */
+  /** Spawns glowing vortex voxel chunks spiraling INWARD into the black hole at (0,0,0) */
   spawnImplosionVortex(radius: number, count = 140, accentHex = 0xc084fc): void {
     const palette = [accentHex, 0xfde047, 0x38bdf8, 0xff3d8b];
+    const largeChunk = radius >= 18 ? VOXEL_UNIT : HALF_VOXEL;
+    const smallChunk = radius >= 18 ? HALF_VOXEL : QUARTER_VOXEL;
     for (let i = 0; i < count; i++) {
       const idx = this.cursor;
       this.cursor = (this.cursor + 1) % MAX_PARTICLES;
@@ -155,7 +173,6 @@ export class ParticleSystem {
       p.implode = true;
       p.magnetic = false;
 
-      // Spawn in a wide spherical shell around the body
       const r = radius * (0.7 + Math.random() * 1.15);
       const u = Math.random() * 2 - 1;
       const theta = Math.random() * Math.PI * 2;
@@ -166,7 +183,7 @@ export class ParticleSystem {
       p.rotVel.set(8, 8, 8);
       p.age = 0;
       p.life = 1.35 + Math.random() * 0.55;
-      p.baseScale = Math.max(0.4, Math.min(1.6, radius * 0.055)) * (0.65 + Math.random() * 0.7);
+      p.baseScale = i % 3 === 0 ? largeChunk : smallChunk;
 
       this.colorTmp.setHex(palette[i % palette.length]).multiplyScalar(1.75);
       this.instanced.setColorAt(idx, this.colorTmp);
@@ -176,9 +193,9 @@ export class ParticleSystem {
     }
   }
 
-  /** Spawns glowing ore nuggets that arc magnetically into the orbiting Mothership collector */
+  /** Spawns glowing 1/4-voxel ore nuggets that arc magnetically into the orbiting Mothership collector */
   spawnMagneticLoot(x: number, y: number, z: number, colorHex: number, count = 2): void {
-    this.colorTmp.setHex(colorHex).multiplyScalar(1.35);
+    this.colorTmp.setHex(colorHex).multiplyScalar(1.4);
     const len = Math.sqrt(x * x + y * y + z * z) || 1;
     for (let i = 0; i < count; i++) {
       const idx = this.cursor;
@@ -197,7 +214,7 @@ export class ParticleSystem {
       p.rotVel.set(6, 6, 6);
       p.age = 0;
       p.life = 1.15;
-      p.baseScale = 0.52;
+      p.baseScale = QUARTER_VOXEL;
       this.instanced.setColorAt(idx, this.colorTmp);
     }
     if (this.instanced.instanceColor) {
@@ -208,16 +225,18 @@ export class ParticleSystem {
   spawnShockwave(pos: THREE.Vector3, normal: THREE.Vector3, colorHex: number, maxScale: number): void {
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
-      side: THREE.DoubleSide,
+      vertexColors: true,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     });
     const mesh = new THREE.Mesh(this.ringGeo, mat);
     mesh.position.copy(pos);
     const target = pos.clone().add(normal.lengthSq() > 0.01 ? normal : new THREE.Vector3(0, 1, 0));
     mesh.lookAt(target);
-    mesh.scale.setScalar(0.2);
+    mesh.scale.setScalar(0.25);
     this.group.add(mesh);
 
     this.rings.push({
@@ -229,17 +248,27 @@ export class ParticleSystem {
   }
 
   spawnTransientBeam(start: THREE.Vector3, end: THREE.Vector3, colorHex: number, life = 0.24): void {
-    const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
-    const mat = new THREE.LineBasicMaterial({
-      color: colorHex,
+    const dir = new THREE.Vector3().subVectors(end, start);
+    const length = dir.length();
+    if (length < 0.01) return;
+
+    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(colorHex).multiplyScalar(1.65),
       transparent: true,
       opacity: 0.95,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     });
-    const line = new THREE.Line(geo, mat);
-    this.group.add(line);
-    this.transientBeams.push({ line, age: 0, life });
+    const mesh = new THREE.Mesh(this.beamGeo, mat);
+    mesh.position.copy(mid);
+    mesh.quaternion.setFromUnitVectors(this.upAxis, dir.normalize());
+    // Solar Lance (longer life) gets a thicker 1/2-voxel beam; Prismatic Ricochet gets 1/4-voxel
+    const baseThickness = life >= 0.4 ? 2.0 : 1.0;
+    mesh.scale.set(baseThickness, length, baseThickness);
+    this.group.add(mesh);
+    this.transientBeams.push({ mesh, age: 0, life, baseThickness, length });
   }
 
   update(dt: number, collectorPos?: THREE.Vector3): void {
@@ -258,7 +287,6 @@ export class ParticleSystem {
       }
 
       if (p.magnetic && collectorPos) {
-        // Curve magnetically into the Mothership's collector ring
         const toCollector = new THREE.Vector3().subVectors(collectorPos, p.pos);
         const dist = toCollector.length();
         if (dist < 0.9) {
@@ -271,7 +299,6 @@ export class ParticleSystem {
         p.vel.multiplyScalar(Math.pow(0.18, dt));
         p.pos.addScaledVector(p.vel, dt);
       } else if (p.implode) {
-        // Accelerating orbital swirl + inward gravitational pull toward (0,0,0)
         const dist = p.pos.length();
         if (dist > 0.15) {
           const pullSpeed = (10 + (p.age / p.life) * 38) * dt;
@@ -318,22 +345,23 @@ export class ParticleSystem {
       }
       const progress = r.age / r.life;
       const easeOut = 1 - Math.pow(1 - progress, 3);
-      r.mesh.scale.setScalar(0.3 + easeOut * r.maxScale);
-      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - progress) * 0.85;
+      r.mesh.scale.setScalar(0.25 + easeOut * r.maxScale);
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - progress) * 0.9;
     }
 
     for (let i = this.transientBeams.length - 1; i >= 0; i--) {
       const b = this.transientBeams[i];
       b.age += dt;
       if (b.age >= b.life) {
-        this.group.remove(b.line);
-        b.line.geometry.dispose();
-        (b.line.material as THREE.Material).dispose();
+        this.group.remove(b.mesh);
+        (b.mesh.material as THREE.Material).dispose();
         this.transientBeams.splice(i, 1);
         continue;
       }
       const alpha = 1 - b.age / b.life;
-      (b.line.material as THREE.LineBasicMaterial).opacity = alpha;
+      const thick = b.baseThickness * (0.35 + alpha * 0.65);
+      b.mesh.scale.set(thick, b.length, thick);
+      (b.mesh.material as THREE.MeshBasicMaterial).opacity = alpha;
     }
   }
 
@@ -341,12 +369,12 @@ export class ParticleSystem {
     this.instanced.geometry.dispose();
     (this.instanced.material as THREE.Material).dispose();
     this.ringGeo.dispose();
+    this.beamGeo.dispose();
     for (const r of this.rings) {
       (r.mesh.material as THREE.Material).dispose();
     }
     for (const b of this.transientBeams) {
-      b.line.geometry.dispose();
-      (b.line.material as THREE.Material).dispose();
+      (b.mesh.material as THREE.Material).dispose();
     }
   }
 }
