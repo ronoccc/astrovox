@@ -265,6 +265,8 @@ export class GameStore {
   private bodyChangeListeners = new Set<(body: CelestialBodyDef, regenerate: boolean) => void>();
   private toastId = 1;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private emitTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastMilestoneCheckMs = 0;
 
   private activeCustomBody: CelestialBodyDef | null = null;
 
@@ -454,7 +456,24 @@ export class GameStore {
   }
 
   private emit(): void {
+    if (this.emitTimer) {
+      clearTimeout(this.emitTimer);
+      this.emitTimer = null;
+    }
     for (const l of this.listeners) l();
+  }
+
+  /** Coalesces high-frequency gameplay updates (drone strikes, frenzy timer, telemetry) to ~12.5 Hz */
+  private scheduleEmit(): void {
+    if (typeof window === 'undefined') {
+      this.emit();
+      return;
+    }
+    if (this.emitTimer) return;
+    this.emitTimer = setTimeout(() => {
+      this.emitTimer = null;
+      for (const l of this.listeners) l();
+    }, 80);
   }
 
   getState(): Readonly<SaveState> {
@@ -609,6 +628,9 @@ export class GameStore {
         }
       }
     }
+
+    // 4. Periodic milestone check (moved out of per-voxel-break hot path)
+    this.checkMilestones();
 
     if (dirty) {
       this.scheduleSave();
@@ -853,8 +875,10 @@ export class GameStore {
     this.telemetry.swarmFrenzyRemaining = Math.max(0, sec);
     if (wasActive !== isActive) {
       this.recomputeStats();
+      this.emit();
+    } else {
+      this.scheduleEmit();
     }
-    this.emit();
   }
 
   setActiveEvent(ev: CosmicEventState | null): void {
@@ -1028,7 +1052,7 @@ export class GameStore {
 
   updateTelemetry(patch: Partial<LiveBodyTelemetry>): void {
     Object.assign(this.telemetry, patch);
-    this.emit();
+    this.scheduleEmit();
   }
 
   getCurrency(type: CurrencyType): number {
@@ -1118,9 +1142,13 @@ export class GameStore {
       this.telemetry.comboHeat = Math.min(1, this.telemetry.comboHeat + 0.085);
     }
 
-    this.checkMilestones();
+    const nowMs = Date.now();
+    if (typeof window === 'undefined' || nowMs - this.lastMilestoneCheckMs >= 1000) {
+      this.lastMilestoneCheckMs = nowMs;
+      this.checkMilestones();
+    }
     this.scheduleSave();
-    this.emit();
+    this.scheduleEmit();
     return rounded;
   }
 

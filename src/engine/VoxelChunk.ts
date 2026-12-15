@@ -4,15 +4,15 @@ export function chunkIndex(lx: number, ly: number, lz: number): number {
   return lx + (lz << 4) + (ly << 8);
 }
 
-export function chunkKey(cx: number, cy: number, cz: number): string {
-  return `${cx},${cy},${cz}`;
+export function chunkKey(cx: number, cy: number, cz: number): number {
+  return ((cx + 512) & 0x3ff) | (((cy + 512) & 0x3ff) << 10) | (((cz + 512) & 0x3ff) << 20);
 }
 
 export class VoxelChunk {
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
-  readonly key: string;
+  readonly key: number;
   readonly voxels: Uint8Array;
   readonly damage: Map<number, number>;
   solidCount = 0;

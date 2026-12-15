@@ -99,9 +99,22 @@ export function buildChunkMesh(chunk: VoxelChunk, getVoxel: VoxelGetter): ChunkM
   const ox = chunk.cx * CHUNK_SIZE;
   const oy = chunk.cy * CHUNK_SIZE;
   const oz = chunk.cz * CHUNK_SIZE;
+  const voxels = chunk.voxels;
 
-  const isSolid = (wx: number, wy: number, wz: number): number =>
-    getVoxel(wx, wy, wz) !== MaterialId.Air ? 1 : 0;
+  // Fast interior lookup avoids cross-chunk Map calls for ~80%+ of AO & neighbor checks
+  const isSolid = (wx: number, wy: number, wz: number): number => {
+    const lx = wx - ox;
+    const ly = wy - oy;
+    const lz = wz - oz;
+    if (
+      lx >= 0 && lx < CHUNK_SIZE &&
+      ly >= 0 && ly < CHUNK_SIZE &&
+      lz >= 0 && lz < CHUNK_SIZE
+    ) {
+      return voxels[lx + (lz << 4) + (ly << 8)] !== MaterialId.Air ? 1 : 0;
+    }
+    return getVoxel(wx, wy, wz) !== MaterialId.Air ? 1 : 0;
+  };
 
   // Mask stores packed integer: materialId (8 bits) | ao0 (2) | ao1 (2) | ao2 (2) | ao3 (2)
   const mask = new Int32Array(CHUNK_SIZE * CHUNK_SIZE);
@@ -143,7 +156,7 @@ export function buildChunkMesh(chunk: VoxelChunk, getVoxel: VoxelGetter): ChunkM
             const ny = wy + normal[1];
             const nz = wz + normal[2];
 
-            if (getVoxel(nx, ny, nz) !== MaterialId.Air) continue;
+            if (isSolid(nx, ny, nz)) continue;
 
             // Compute 4-corner AO in the plane of the neighbor voxel
             const du = [0, 0, 0];

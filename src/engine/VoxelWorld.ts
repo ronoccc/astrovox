@@ -31,10 +31,10 @@ type ChunkVisuals = Record<VoxelShaderGroup, THREE.Mesh | null>;
 
 export class VoxelWorld {
   readonly group = new THREE.Group();
-  private readonly chunks = new Map<string, VoxelChunk>();
-  private readonly visuals = new Map<string, ChunkVisuals>();
+  private readonly chunks = new Map<number, VoxelChunk>();
+  private readonly visuals = new Map<number, ChunkVisuals>();
   private readonly dirtyQueue: VoxelChunk[] = [];
-  private readonly dirtySet = new Set<string>();
+  private readonly dirtySet = new Set<number>();
 
   private readonly materials: Record<VoxelShaderGroup, THREE.MeshStandardMaterial>;
   private readonly shaderUniforms: VoxelShaderUniforms;
@@ -196,11 +196,16 @@ export class VoxelWorld {
   }
 
   /**
-   * Rebuilds up to `budget` dirty chunks per frame to guarantee smooth 60 FPS even during huge AoE blasts.
+   * Rebuilds up to `budget` dirty chunks per frame (with an optional ms time cap)
+   * to guarantee smooth FPS even during huge AoE blasts and Swarm Frenzy.
    */
-  flushDirtyChunks(budget = 8): number {
+  flushDirtyChunks(budget = 8, maxMs = Infinity): number {
     let processed = 0;
+    const startMs = maxMs < Infinity ? performance.now() : 0;
     while (this.dirtyQueue.length > 0 && processed < budget) {
+      if (processed > 0 && maxMs < Infinity && performance.now() - startMs >= maxMs) {
+        break;
+      }
       const chunk = this.dirtyQueue.shift()!;
       this.dirtySet.delete(chunk.key);
       if (!chunk.dirty) continue;
@@ -227,8 +232,10 @@ export class VoxelWorld {
         } else if (nextGeom) {
           const mesh = new THREE.Mesh(nextGeom, this.materials[g]);
           mesh.frustumCulled = true;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
+          // Self-lit emissive groups (crystal, gem, magma) skip shadow passes to cut GPU draw calls
+          const castsShadow = g === 'stone' || g === 'metal' || g === 'oreRock';
+          mesh.castShadow = castsShadow;
+          mesh.receiveShadow = castsShadow;
           this.group.add(mesh);
           vis[g] = mesh;
         }

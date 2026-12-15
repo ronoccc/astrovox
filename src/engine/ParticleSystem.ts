@@ -35,14 +35,16 @@ interface TransientBeam {
   length: number;
 }
 
-const MAX_PARTICLES = 700;
+const DEFAULT_MAX_PARTICLES = 700;
 
 export class ParticleSystem {
   readonly group = new THREE.Group();
+  private readonly maxParticles: number;
   private readonly instanced: THREE.InstancedMesh;
   private readonly particles: DebrisParticle[] = [];
   private readonly dummy = new THREE.Object3D();
   private readonly colorTmp = new THREE.Color();
+  private readonly tmpVec = new THREE.Vector3();
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
   private cursor = 0;
 
@@ -51,19 +53,20 @@ export class ParticleSystem {
   private readonly ringGeo: THREE.BufferGeometry;
   private readonly beamGeo: THREE.BoxGeometry;
 
-  constructor() {
+  constructor(maxParticles = DEFAULT_MAX_PARTICLES) {
+    this.maxParticles = maxParticles;
     // Unit 1x1x1 voxel geometry; every spawned particle uses exact voxel fractions (1/2, 1/4, 1/8)
     const geo = new THREE.BoxGeometry(1, 1, 1);
     const mat = new THREE.MeshBasicMaterial({
       toneMapped: false,
     });
 
-    this.instanced = new THREE.InstancedMesh(geo, mat, MAX_PARTICLES);
+    this.instanced = new THREE.InstancedMesh(geo, mat, this.maxParticles);
     this.instanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.instanced.frustumCulled = false;
 
     const zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
-    for (let i = 0; i < MAX_PARTICLES; i++) {
+    for (let i = 0; i < this.maxParticles; i++) {
       this.particles.push({
         active: false,
         implode: false,
@@ -98,7 +101,7 @@ export class ParticleSystem {
 
     for (let i = 0; i < count; i++) {
       const idx = this.cursor;
-      this.cursor = (this.cursor + 1) % MAX_PARTICLES;
+      this.cursor = (this.cursor + 1) % this.maxParticles;
       const p = this.particles[idx];
       p.active = true;
       p.implode = false;
@@ -134,7 +137,7 @@ export class ParticleSystem {
     this.colorTmp.setHex(colorHex).multiplyScalar(1.85);
     for (let i = 0; i < count; i++) {
       const idx = this.cursor;
-      this.cursor = (this.cursor + 1) % MAX_PARTICLES;
+      this.cursor = (this.cursor + 1) % this.maxParticles;
       const p = this.particles[idx];
       p.active = true;
       p.implode = false;
@@ -167,7 +170,7 @@ export class ParticleSystem {
     const smallChunk = radius >= 18 ? HALF_VOXEL : QUARTER_VOXEL;
     for (let i = 0; i < count; i++) {
       const idx = this.cursor;
-      this.cursor = (this.cursor + 1) % MAX_PARTICLES;
+      this.cursor = (this.cursor + 1) % this.maxParticles;
       const p = this.particles[idx];
       p.active = true;
       p.implode = true;
@@ -199,7 +202,7 @@ export class ParticleSystem {
     const len = Math.sqrt(x * x + y * y + z * z) || 1;
     for (let i = 0; i < count; i++) {
       const idx = this.cursor;
-      this.cursor = (this.cursor + 1) % MAX_PARTICLES;
+      this.cursor = (this.cursor + 1) % this.maxParticles;
       const p = this.particles[idx];
       p.active = true;
       p.implode = false;
@@ -273,7 +276,7 @@ export class ParticleSystem {
 
   update(dt: number, collectorPos?: THREE.Vector3): void {
     let anyActive = false;
-    for (let i = 0; i < MAX_PARTICLES; i++) {
+    for (let i = 0; i < this.maxParticles; i++) {
       const p = this.particles[i];
       if (!p.active) continue;
       anyActive = true;
@@ -287,7 +290,7 @@ export class ParticleSystem {
       }
 
       if (p.magnetic && collectorPos) {
-        const toCollector = new THREE.Vector3().subVectors(collectorPos, p.pos);
+        const toCollector = this.tmpVec.subVectors(collectorPos, p.pos);
         const dist = toCollector.length();
         if (dist < 0.9) {
           p.age = p.life;

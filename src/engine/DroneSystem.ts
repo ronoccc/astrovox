@@ -207,6 +207,13 @@ export class DroneSystem {
     this.group.add(this.trailInstanced);
   }
 
+  setShadowsEnabled(enabled: boolean): void {
+    for (const arch of ARCHETYPES) {
+      this.archetypeMeshes[arch].solid.castShadow = enabled;
+      this.archetypeMeshes[arch].solid.receiveShadow = enabled;
+    }
+  }
+
   syncFleet(config: DroneSwarmConfig): void {
     const desired: DroneArchetype[] = [];
     const pushN = (type: DroneArchetype, n: number) => {

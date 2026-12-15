@@ -47,9 +47,21 @@ export class SceneManager {
   private readonly pointerNdc = new THREE.Vector2(-99, -99);
 
   readonly world = new VoxelWorld();
-  private readonly particles = new ParticleSystem();
+  private readonly isMobile: boolean;
+  private readonly particles: ParticleSystem;
   private readonly drones = new DroneSystem();
   private readonly mothership = new MothershipSystem();
+  private readonly beamDirTmp = new THREE.Vector3();
+  private readonly beamUnitDirTmp = new THREE.Vector3();
+  private readonly beamMidTmp = new THREE.Vector3();
+  private readonly beamQuatTmp = new THREE.Quaternion();
+  private readonly beamRingQuatTmp = new THREE.Quaternion();
+  private readonly upAxisTmp = new THREE.Vector3(0, 1, 0);
+  private readonly fwdAxisTmp = new THREE.Vector3(0, 0, 1);
+  private adaptSampleFrames = 0;
+  private adaptSampleAccum = 0;
+  private lowFpsStreak = 0;
+  private mobilePerfReduced = false;
 
   private readonly keyLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
@@ -172,17 +184,20 @@ export class SceneManager {
 
     const isMobile =
       window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 900;
+    this.isMobile = isMobile;
+    this.particles = new ParticleSystem(isMobile ? 280 : 700);
+    this.drones.setShadowsEnabled(!isMobile);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !isMobile,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.2 : 2));
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
     container.appendChild(this.renderer.domElement);
 
@@ -201,7 +216,7 @@ export class SceneManager {
       distanceExponent: 1.35,
       thickness: 1.85,
       scale: 1.28,
-      samples: isMobile ? 8 : 16,
+      samples: isMobile ? 6 : 16,
     });
     this.gtaoPass.updatePdMaterial({
       lumaPhi: 10,
@@ -210,11 +225,16 @@ export class SceneManager {
       radius: 8,
       radiusExponent: 2,
       rings: 2,
-      samples: isMobile ? 8 : 14,
+      samples: isMobile ? 6 : 14,
     });
     this.composer.addPass(this.gtaoPass);
 
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.42, 0.96);
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(isMobile ? Math.max(1, Math.floor(w * 0.5)) : w, isMobile ? Math.max(1, Math.floor(h * 0.5)) : h),
+      0.24,
+      0.42,
+      0.96,
+    );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -225,7 +245,7 @@ export class SceneManager {
     this.keyLight = new THREE.DirectionalLight(0xfff2d6, 2.65);
     this.keyLight.position.copy(this.keySunDir).multiplyScalar(110);
     this.keyLight.castShadow = true;
-    const shadowSize = isMobile ? 1024 : 2048;
+    const shadowSize = isMobile ? 512 : 2048;
     this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.keyLight.shadow.bias = -0.00035;
     this.keyLight.shadow.normalBias = 0.045;
@@ -429,8 +449,9 @@ export class SceneManager {
     this.unsubStore = this.store.subscribe(() => {
       this.syncDroneFleet();
       const s = this.store.getState().settings;
-      this.bloomPass.strength = s.bloomStrength * 0.45;
-      this.gtaoPass.enabled = s.enableAO;
+      this.bloomPass.strength = this.mobilePerfReduced ? 0 : s.bloomStrength * 0.45;
+      // Baked 4-corner stylized vertex AO in GreedyMesher handles crevices on mobile without a 2nd full-scene pass
+      this.gtaoPass.enabled = !this.isMobile && s.enableAO;
       this.keyLight.castShadow = s.enableShadows;
       this.renderer.shadowMap.enabled = s.enableShadows;
       audioManager.setVolume(s.audioVolume);
@@ -438,7 +459,7 @@ export class SceneManager {
     // Apply initial persisted settings
     const initSettings = this.store.getState().settings;
     this.bloomPass.strength = initSettings.bloomStrength * 0.45;
-    this.gtaoPass.enabled = initSettings.enableAO;
+    this.gtaoPass.enabled = !this.isMobile && initSettings.enableAO;
     this.keyLight.castShadow = initSettings.enableShadows;
     this.renderer.shadowMap.enabled = initSettings.enableShadows;
     audioManager.setVolume(initSettings.audioVolume);
@@ -1356,7 +1377,10 @@ export class SceneManager {
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
     this.gtaoPass.setSize(w, h);
-    this.bloomPass.setSize(w, h);
+    this.bloomPass.setSize(
+      this.isMobile ? Math.max(1, Math.floor(w * 0.5)) : w,
+      this.isMobile ? Math.max(1, Math.floor(h * 0.5)) : h,
+    );
   };
 
   private raycastFromPointer(): VoxelHit | null {
@@ -1702,13 +1726,13 @@ export class SceneManager {
     // Physically fire the player's mining beam from the orbiting Voxel Mothership's emitter turret!
     const start = this.mothership.getEmitterWorldPos();
     const end = hit.point;
-    const dir = new THREE.Vector3().subVectors(end, start);
+    const dir = this.beamDirTmp.subVectors(end, start);
     const len = dir.length();
-    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+    const mid = this.beamMidTmp.addVectors(start, end).multiplyScalar(0.5);
 
     const now = performance.now();
-    const unitDir = dir.clone().normalize();
-    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), unitDir);
+    const unitDir = this.beamUnitDirTmp.copy(dir).normalize();
+    const quat = this.beamQuatTmp.setFromUnitVectors(this.upAxisTmp, unitDir);
 
     // Quantize beam thickness to clean voxel steps (1x = 1/8 core, 1.5x, 2x = 1/4 core)
     const beamStep = this.distance > 48 ? 2.0 : this.distance > 26 ? 1.5 : 1.0;
@@ -1739,7 +1763,7 @@ export class SceneManager {
     this.beamGlow.scale.set(beamStep * pulse, len, beamStep * pulse);
 
     // Animate 3 stepped voxel energy rings streaming from Mothership emitter to impact voxel
-    const ringQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), unitDir);
+    const ringQuat = this.beamRingQuatTmp.setFromUnitVectors(this.fwdAxisTmp, unitDir);
     const phaseBase = (now * 0.0028) % 1;
     for (let i = 0; i < this.beamRings.length; i++) {
       const t = (phaseBase + i / this.beamRings.length) % 1;
@@ -2195,8 +2219,9 @@ export class SceneManager {
       }
     }
 
-    // Automated orbital drone swarm
+    // Automated orbital drone swarm (batch telemetry sync once per frame instead of per strike)
     const stats = this.store.getStats();
+    let droneBrokeAny = false;
     this.drones.update(
       dt,
       this.world,
@@ -2215,38 +2240,43 @@ export class SceneManager {
         const droneSiphonMult =
           1 + this.world.getCompletionRatio() * 100 * stats.gravitySiphonPerPercent;
         const effectiveDroneDmg = strike.damage * droneGiantMult * droneSiphonMult;
-        this.particles.spawnSparks(strike.point, 3, 0xffa94d);
+        this.particles.spawnSparks(strike.point, this.isMobile ? 1 : 3, 0xffa94d);
         const res = this.world.excavate(strike.x, strike.y, strike.z, strike.radius, effectiveDroneDmg, {
           coreDamageMult: stats.coreDamageMultiplier,
           hardnessPenetration: stats.hardnessPenetration,
         });
         if (res.broken.length > 0) {
+          droneBrokeAny = true;
           this.store.recordBrokenVoxels(
             res.broken.map((b) => b.material),
             false,
             this.store.telemetry.swarmFrenzyRemaining <= 0,
           );
-          const first = res.broken[0];
-          this.particles.spawnVoxelBurst(
-            first.x,
-            first.y,
-            first.z,
-            MATERIALS[first.material].color,
-            1,
-            0.85,
-          );
-          this.syncTelemetry();
+          if (!this.isMobile || Math.random() < 0.45) {
+            const first = res.broken[0];
+            this.particles.spawnVoxelBurst(
+              first.x,
+              first.y,
+              first.z,
+              MATERIALS[first.material].color,
+              1,
+              0.85,
+            );
+          }
         }
         if (res.coreShatteredNow) this.onCoreShatteredFX();
         if (res.bodyCompletedNow) this.onBodyFinished();
       },
     );
+    if (droneBrokeAny) {
+      this.syncTelemetry();
+    }
 
     // Update Black Hole Implosion Finale if active
     this.updateBlackHoleImplosion(dt);
 
-    // Budgeted greedy chunk remeshing & particles (with Mothership collector magnet!)
-    this.world.flushDirtyChunks(8);
+    // Time-budgeted greedy chunk remeshing & particles (with Mothership collector magnet!)
+    this.world.flushDirtyChunks(this.isMobile ? 4 : 8, this.isMobile ? 3.5 : 6.0);
     this.particles.update(dt, this.mothership.getCollectorWorldPos());
 
     this.starfield.rotation.y += 0.004 * dt;
@@ -2258,7 +2288,36 @@ export class SceneManager {
       this.ambientDust.rotation.x += 0.008 * dt;
     }
     this.renderer.info.reset();
-    this.composer.render();
+    if (!this.gtaoPass.enabled && this.bloomPass.strength <= 0.01) {
+      this.renderer.render(this.scene, this.camera);
+    } else {
+      this.composer.render();
+    }
+
+    // Mobile adaptive quality guard: if sustained FPS < 32 on huge tiers, drop DPR & bypass bloom
+    if (this.isMobile && !this.mobilePerfReduced) {
+      this.adaptSampleFrames++;
+      this.adaptSampleAccum += realDt;
+      if (this.adaptSampleAccum >= 0.8) {
+        const avgFps = this.adaptSampleFrames / Math.max(0.001, this.adaptSampleAccum);
+        if (avgFps < 32) {
+          this.lowFpsStreak++;
+          if (this.lowFpsStreak >= 2) {
+            this.mobilePerfReduced = true;
+            this.bloomPass.strength = 0;
+            this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 0.9));
+            const rw = Math.max(1, this.container.clientWidth);
+            const rh = Math.max(1, this.container.clientHeight);
+            this.renderer.setSize(rw, rh);
+            this.composer.setSize(rw, rh);
+          }
+        } else {
+          this.lowFpsStreak = 0;
+        }
+        this.adaptSampleFrames = 0;
+        this.adaptSampleAccum = 0;
+      }
+    }
 
     // Sample live performance telemetry every ~300ms ONLY when Perf HUD is visible
     if (this.store.getState().settings.showPerfHud) {
