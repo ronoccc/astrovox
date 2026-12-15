@@ -26,14 +26,13 @@ const ASCENDING_PENTATONIC_HZ = [
   880.0,  // A5
   987.77, // B5
 ];
-// Warmer 6-note mid-register pentatonic wave (D4 -> D5) for continuous block breaking
-const WARM_PENTATONIC_HZ = [
-  293.66, // D4
-  329.63, // E4
-  369.99, // F#4
-  440.0,  // A4
-  493.88, // B4
-  587.33, // D5
+// Evolving 4-chord warm ambient progression in D Major (Dmaj9 -> Bm7 -> Gmaj7 -> A6/sus)
+// Keeps sustained mining musical and ever-changing instead of a repetitive up/down scale
+const AMBIENT_CHORDS_HZ: number[][] = [
+  [293.66, 369.99, 440.0, 587.33, 659.25], // Dmaj9: D4, F#4, A4, D5, E5
+  [246.94, 293.66, 369.99, 440.0, 587.33], // Bm7:   B3, D4, F#4, A4, D5
+  [196.0, 246.94, 293.66, 369.99, 493.88], // Gmaj7: G3, B3, D4, F#4, B4
+  [220.0, 293.66, 329.63, 369.99, 440.0],  // A6sus: A3, D4, E4, F#4, A4
 ];
 const CRYSTAL_SCALE_HZ = ASCENDING_PENTATONIC_HZ;
 
@@ -58,8 +57,10 @@ export class AudioManager {
   // Continuous mining beam hum removed for clean, silent idle atmosphere
   private muted = false;
   private volume = 0.4;
-  private comboStep = 0;
-  private comboDir: 1 | -1 = 1;
+  private chordIndex = 0;
+  private chordNoteIndex = 0;
+  private notesInChord = 0;
+  private nextMelodicInterval = 0.175;
   private lastPopTime = 0;
   private lastMelodicTime = 0;
   private lastRareChimeTime = 0;
@@ -340,7 +341,7 @@ export class AudioManager {
       const thud = ctx.createOscillator();
       const thudGain = ctx.createGain();
       thud.type = 'sine';
-      const chainPitch = 1 + this.comboStep * 0.025;
+      const chainPitch = 1 + this.chordNoteIndex * 0.022;
       const thudBase = (isCore ? 108 : 114 + Math.random() * 14) * chainPitch;
       thud.frequency.setValueAtTime(thudBase, now);
       thud.frequency.exponentialRampToValueAtTime(46, now + 0.072);
@@ -352,35 +353,49 @@ export class AudioManager {
       thud.stop(now + 0.088);
     }
 
-    // 3. Melodic arpeggiator gate: stride musical chimes to a clean ~165ms groove during continuous mining
+    // 3. Generative melodic gate: humanized stride + occasional breathing rests during continuous stone mining
     const sinceLastMelodic = now - this.lastMelodicTime;
     const shouldPlayMelody =
-      !isRapidContinuous || isCore || isCrit || sinceLastMelodic >= 0.165;
+      !isRapidContinuous || isCore || isCrit || sinceLastMelodic >= this.nextMelodicInterval;
     if (!shouldPlayMelody) return;
 
-    // Smooth pendulum wave across warm mid-register D4 -> D5 instead of jittering at the top
-    if (sinceLastMelodic > 0.75) {
-      this.comboStep = 0;
-      this.comboDir = 1;
-    } else {
-      const nextStep = this.comboStep + this.comboDir;
-      if (nextStep >= WARM_PENTATONIC_HZ.length) {
-        this.comboDir = -1;
-        this.comboStep = WARM_PENTATONIC_HZ.length - 2;
-      } else if (nextStep < 0) {
-        this.comboDir = 1;
-        this.comboStep = 1;
-      } else {
-        this.comboStep = nextStep;
-      }
-    }
     this.lastMelodicTime = now;
+    // Slight rhythmic humanization (155–220ms) so continuous mining never sounds robotic
+    this.nextMelodicInterval = 0.155 + Math.random() * 0.065;
 
-    const baseNote = WARM_PENTATONIC_HZ[this.comboStep];
-
-    // Throttle bright rare-material accents during continuous AoE digging so stone veins stay warm
+    // Occasional gentle breathing rest (~20%) on routine stone/metal continuous beats
     const isBrightGroup =
       shaderGroup === 'gem' || shaderGroup === 'crystal' || shaderGroup === 'oreRock' || isRare;
+    if (isRapidContinuous && !isCore && !isCrit && !isBrightGroup && Math.random() < 0.2) {
+      return;
+    }
+
+    // Evolve through the 4-chord ambient progression every 5–8 melodic notes
+    if (sinceLastMelodic > 1.2) {
+      this.chordIndex = (this.chordIndex + 1) % AMBIENT_CHORDS_HZ.length;
+      this.chordNoteIndex = Math.floor(Math.random() * 3);
+      this.notesInChord = 0;
+    } else {
+      this.notesInChord++;
+      if (this.notesInChord >= 6 + (this.chordIndex % 3)) {
+        this.chordIndex = (this.chordIndex + 1) % AMBIENT_CHORDS_HZ.length;
+        this.notesInChord = 0;
+      }
+      const chord = AMBIENT_CHORDS_HZ[this.chordIndex];
+      // Weighted musical walk: mostly ±1/±2 steps within the chord, never repeating the exact same note
+      const candidates: number[] = [];
+      for (let i = 0; i < chord.length; i++) {
+        if (i === this.chordNoteIndex) continue;
+        const dist = Math.abs(i - this.chordNoteIndex);
+        const weight = dist === 1 ? 4 : dist === 2 ? 3 : 1;
+        for (let w = 0; w < weight; w++) candidates.push(i);
+      }
+      this.chordNoteIndex = candidates[Math.floor(Math.random() * candidates.length)];
+    }
+
+    const baseNote = AMBIENT_CHORDS_HZ[this.chordIndex][this.chordNoteIndex];
+
+    // Throttle bright rare-material accents during continuous AoE digging so stone veins stay warm
     let activeGroup: VoxelShaderGroup = shaderGroup;
     let allowRareAccent = isBrightGroup;
     if (isRapidContinuous && isBrightGroup && !isCore && !isCrit) {
@@ -396,7 +411,8 @@ export class AudioManager {
 
     const attack = isRapidContinuous ? 0.011 : 0.005;
     const durScale = isRapidContinuous ? 0.62 : 1.0;
-    const gainScale = isRapidContinuous ? 0.78 : 1.0;
+    const velocityJitter = 0.84 + Math.random() * 0.24;
+    const gainScale = (isRapidContinuous ? 0.78 : 1.0) * velocityJitter;
 
     // 4. Material-specific musical voice in a warm, fatigue-free register
     if (isCore) {
