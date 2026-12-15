@@ -63,6 +63,9 @@ export class AudioManager {
   private lastPopTime = 0;
   private lastMelodicTime = 0;
   private lastRareChimeTime = 0;
+  private lastCoreShatterTime = 0;
+  private lastUpgradeTime = 0;
+  private lastBlackHoleTime = 0;
 
   private ensureContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
@@ -583,10 +586,15 @@ export class AudioManager {
   }
 
   /** Warm lush cosmic chord + deep rumble when shattering a planetary core */
-  playCoreShatter(): void {
+  playCoreShatter(quiet = false): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.dryBus || !this.wetBus) return;
     const now = ctx.currentTime;
+    const minInterval = quiet ? 5.0 : 1.0;
+    if (now - this.lastCoreShatterTime < minInterval) return;
+    this.lastCoreShatterTime = now;
+
+    const gainScale = quiet ? 0.3 : 1.0;
 
     // Deep sub impact
     const sub = ctx.createOscillator();
@@ -594,15 +602,18 @@ export class AudioManager {
     sub.type = 'sine';
     sub.frequency.setValueAtTime(92, now);
     sub.frequency.exponentialRampToValueAtTime(28, now + 0.55);
-    subG.gain.setValueAtTime(0.38, now);
+    subG.gain.setValueAtTime(0.38 * gainScale, now);
     subG.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
     sub.connect(subG);
     subG.connect(this.dryBus);
-    subG.connect(this.wetBus);
+    if (!quiet) subG.connect(this.wetBus);
     sub.start(now);
     sub.stop(now + 0.62);
 
-    this.playFilteredNoise(ctx, now, 0.45, 'lowpass', 900, 140, 0.8, 0.28, true);
+    this.playFilteredNoise(ctx, now, 0.4, 'lowpass', quiet ? 520 : 900, 140, 0.8, 0.28 * gainScale, !quiet);
+
+    // Skip the big bright chord fanfare during quiet/auto repeat clears
+    if (quiet) return;
 
     // Warm resonant D-major9 glass swell echoing in stereo reverb
     const chord = [293.66, 369.99, 440.0, 554.37, 659.25];
@@ -628,6 +639,8 @@ export class AudioManager {
     const ctx = this.ensureContext();
     if (!ctx || !this.dryBus || !this.wetBus) return;
     const now = ctx.currentTime;
+    if (now - this.lastUpgradeTime < 0.14) return;
+    this.lastUpgradeTime = now;
 
     [523.25, 783.99].forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -647,13 +660,18 @@ export class AudioManager {
   }
 
   /** Cinematic gravitational vacuum swell -> silence gap -> relativistic singularity boom */
-  playBlackHoleImplosion(): void {
+  playBlackHoleImplosion(quiet = false): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.dryBus || !this.wetBus) return;
     const now = ctx.currentTime;
+    const minInterval = quiet ? 6.0 : 1.5;
+    if (now - this.lastBlackHoleTime < minInterval) return;
+    this.lastBlackHoleTime = now;
+
+    const gainScale = quiet ? 0.28 : 1.0;
 
     // 1. Filtered low gravitational suction swell (0 -> 1.68s)
-    this.playFilteredNoise(ctx, now, 1.68, 'bandpass', 110, 620, 2.4, 0.28, true);
+    this.playFilteredNoise(ctx, now, 1.68, 'bandpass', 110, quiet ? 420 : 620, 2.4, 0.28 * gainScale, !quiet);
 
     const sub = ctx.createOscillator();
     const subG = ctx.createGain();
@@ -661,12 +679,12 @@ export class AudioManager {
     sub.frequency.setValueAtTime(98, now);
     sub.frequency.exponentialRampToValueAtTime(28, now + 1.68);
     subG.gain.setValueAtTime(0.001, now);
-    subG.gain.linearRampToValueAtTime(0.32, now + 0.7);
-    subG.gain.linearRampToValueAtTime(0.38, now + 1.6);
+    subG.gain.linearRampToValueAtTime(0.32 * gainScale, now + 0.7);
+    subG.gain.linearRampToValueAtTime(0.38 * gainScale, now + 1.6);
     subG.gain.exponentialRampToValueAtTime(0.001, now + 1.72);
     sub.connect(subG);
     subG.connect(this.dryBus);
-    subG.connect(this.wetBus);
+    if (!quiet) subG.connect(this.wetBus);
     sub.start(now);
     sub.stop(now + 1.74);
 
@@ -677,15 +695,17 @@ export class AudioManager {
     boom.type = 'sine';
     boom.frequency.setValueAtTime(140, snapT);
     boom.frequency.exponentialRampToValueAtTime(26, snapT + 0.65);
-    boomG.gain.setValueAtTime(0.45, snapT);
+    boomG.gain.setValueAtTime(0.45 * gainScale, snapT);
     boomG.gain.exponentialRampToValueAtTime(0.001, snapT + 0.72);
     boom.connect(boomG);
     boomG.connect(this.dryBus);
-    boomG.connect(this.wetBus);
+    if (!quiet) boomG.connect(this.wetBus);
     boom.start(snapT);
     boom.stop(snapT + 0.75);
 
-    this.playFilteredNoise(ctx, snapT, 0.55, 'lowpass', 1800, 120, 0.7, 0.34, true);
+    this.playFilteredNoise(ctx, snapT, 0.55, 'lowpass', quiet ? 900 : 1800, 120, 0.7, 0.34 * gainScale, !quiet);
+
+    if (quiet) return;
 
     [220.0, 329.63, 440.0, 659.25].forEach((freq, i) => {
       const osc = ctx.createOscillator();

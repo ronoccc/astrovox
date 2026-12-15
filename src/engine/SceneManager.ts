@@ -923,7 +923,10 @@ export class SceneManager {
     return true;
   }
 
-  triggerSuperWeapon(kind: 'solar_lance' | 'antimatter_bomb' | 'swarm_frenzy'): boolean {
+  triggerSuperWeapon(
+    kind: 'solar_lance' | 'antimatter_bomb' | 'swarm_frenzy',
+    isAuto = false,
+  ): boolean {
     if (!getUnlockedFeatures(this.store.getState()).overdrive) return false;
     const costs = { solar_lance: 50, antimatter_bomb: 75, swarm_frenzy: 100 };
 
@@ -935,12 +938,14 @@ export class SceneManager {
       if (!this.store.consumeOverdrive(costs[kind])) return false;
       this.store.recordOverdriveUse('swarm_frenzy');
       this.store.setSwarmFrenzyRemaining(10);
-      audioManager.playCoreShatter();
-      this.store.pushToast(
-        'SWARM FRENZY ACTIVATED!',
-        '3× Drone Fire Rate & 2× Drone Damage for 10 seconds!',
-        '#fde047',
-      );
+      if (!isAuto) {
+        audioManager.playCoreShatter();
+        this.store.pushToast(
+          'SWARM FRENZY ACTIVATED!',
+          '3× Drone Fire Rate & 2× Drone Damage for 10 seconds!',
+          '#fde047',
+        );
+      }
       return true;
     }
 
@@ -994,7 +999,7 @@ export class SceneManager {
       }
 
       this.shakeIntensity = 0.95;
-      audioManager.playCoreShatter();
+      if (!isAuto) audioManager.playCoreShatter();
       if (totalBroken > 0) {
         this.emitScreenPopup(hit.point, `SOLAR LANCE +${formatNumber(totalCred)}`, '#fde047', true);
       }
@@ -1017,7 +1022,7 @@ export class SceneManager {
       this.particles.spawnSparks(hit.point, 36, 0xc084fc);
       this.particles.spawnVoxelBurst(hit.x, hit.y, hit.z, 0x38bdf8, 28, 2.2);
       this.shakeIntensity = 1.25;
-      audioManager.playCoreShatter();
+      if (!isAuto) audioManager.playCoreShatter();
 
       if (res.broken.length > 0) {
         const cred = this.store.recordBrokenVoxels(
@@ -1038,7 +1043,7 @@ export class SceneManager {
     return false;
   }
 
-  triggerBlackHoleCollapse(): boolean {
+  triggerBlackHoleCollapse(isAuto = false): boolean {
     if (this.implosionActive) return false;
     const body = this.store.getCurrentBody();
     const isFullClear = this.world.remainingVoxels === 0;
@@ -1059,23 +1064,25 @@ export class SceneManager {
         Math.round(leftover * body.valueMultiplier * this.store.getStats().valueMultiplier * 0.35),
       );
       const granted = this.store.grantDirectCredits(salvage);
-      this.store.pushToast(
-        `BLACK HOLE COLLAPSE — ${body.name.toUpperCase()}`,
-        `Singularity vacuumed ${formatNumber(leftover)} remaining voxels (+${formatNumber(granted)} salvage)!`,
-        '#c084fc',
-      );
+      if (!isAuto) {
+        this.store.pushToast(
+          `BLACK HOLE COLLAPSE — ${body.name.toUpperCase()}`,
+          `Singularity vacuumed ${formatNumber(leftover)} remaining voxels (+${formatNumber(granted)} salvage)!`,
+          '#c084fc',
+        );
+      }
     }
 
-    audioManager.playBlackHoleImplosion();
+    audioManager.playBlackHoleImplosion(isAuto);
     this.particles.spawnImplosionVortex(body.radius, 150, body.atmosphereColor);
     this.store.recordBlackHoleCollapse();
-    this.shakeIntensity = 0.6;
+    this.shakeIntensity = isAuto ? 0.35 : 0.6;
     return true;
   }
 
   private onBodyFinished(): void {
     this.store.handleBodyCompleted();
-    this.triggerBlackHoleCollapse();
+    this.triggerBlackHoleCollapse(this.store.getState().settings.autoCollapse);
   }
 
   private updateBlackHoleImplosion(dt: number): void {
@@ -1650,9 +1657,11 @@ export class SceneManager {
 
   private onCoreShatteredFX(): void {
     const body = this.store.getCurrentBody();
-    audioManager.playCoreShatter();
-    this.addTrauma(0.92);
-    this.triggerHitStop(0.11, -2.8);
+    const isMilestoneMoment = this.store.handleCoreShattered();
+    const quiet = this.store.getState().settings.autoCollapse && !isMilestoneMoment;
+    audioManager.playCoreShatter(quiet);
+    this.addTrauma(quiet ? 0.45 : 0.92);
+    this.triggerHitStop(quiet ? 0.05 : 0.11, quiet ? -1.2 : -2.8);
     this.mothership.triggerRecoil(0.9);
     this.particles.spawnShockwave(
       new THREE.Vector3(0, 0, 0),
@@ -1661,7 +1670,6 @@ export class SceneManager {
       body.radius * 1.9,
     );
     this.particles.spawnVoxelBurst(0, 0, 0, body.coreGlowColor, 48, 2.6);
-    this.store.handleCoreShattered();
   }
 
   private emitScreenPopup(worldPos: THREE.Vector3, text: string, color: string, isCrit: boolean): void {
@@ -1815,6 +1823,8 @@ export class SceneManager {
       if (this.nextEventCooldown <= 0 && !this.implosionActive) {
         this.nextEventCooldown = 58 + Math.random() * 26;
         const isFlare = Math.random() < 0.5;
+        const quietAuto =
+          this.store.getState().settings.autoCollapse || this.store.getState().settings.autoOverdrive;
         if (isFlare) {
           this.activeEventTimer = 20;
           this.keyLight.color.setHex(0xffd27d);
@@ -1824,8 +1834,10 @@ export class SceneManager {
             detail: '2× Ore Credits & 2× Overdrive Charge',
             remaining: 20,
           });
-          this.store.pushToast('COSMIC EVENT: SOLAR FLARE', '2× Credits & 2× Overdrive for 20s!', '#fde047');
-          audioManager.playUpgrade();
+          if (!quietAuto) {
+            this.store.pushToast('COSMIC EVENT: SOLAR FLARE', '2× Credits & 2× Overdrive for 20s!', '#fde047');
+            audioManager.playUpgrade();
+          }
         } else {
           this.activeEventTimer = 18;
           this.store.setActiveEvent({
@@ -1834,8 +1846,10 @@ export class SceneManager {
             detail: 'Click passing Golden Meteors for Core Shards!',
             remaining: 18,
           });
-          this.store.pushToast('GOLDEN METEOR SHOWER', 'Click glowing golden meteors flying past!', '#fde047');
-          audioManager.playUpgrade();
+          if (!quietAuto) {
+            this.store.pushToast('GOLDEN METEOR SHOWER', 'Click glowing golden meteors flying past!', '#fde047');
+            audioManager.playUpgrade();
+          }
           const orbitDist = Math.max(10, body.radius * 1.65);
           // Voxel-cluster Golden Meteor built strictly on the 1/2-voxel grid
           const mUnit = body.radius >= 20 ? 1.0 : HALF_VOXEL;
@@ -2147,6 +2161,7 @@ export class SceneManager {
           this.store.getStats().scoutCount > 0 && this.store.telemetry.swarmFrenzyRemaining <= 0
             ? 'swarm_frenzy'
             : 'antimatter_bomb',
+          true,
         );
       }
     }
@@ -2160,7 +2175,7 @@ export class SceneManager {
       this.autoCollapseTimer += dt;
       if (this.autoCollapseTimer >= 2.2) {
         this.autoCollapseTimer = 0;
-        this.triggerBlackHoleCollapse();
+        this.triggerBlackHoleCollapse(true);
       }
     } else {
       this.autoCollapseTimer = 0;

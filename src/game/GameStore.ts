@@ -837,11 +837,6 @@ export class GameStore {
     } else {
       const salvage = Math.max(2, Math.round(bodyTier * 3));
       this.state.coreShards += salvage;
-      this.pushToast(
-        `DUPLICATE RELIC SALVAGED`,
-        `${drop.name} converted into +${salvage} Core Shards`,
-        '#94a3b8',
-      );
     }
   }
 
@@ -1012,15 +1007,22 @@ export class GameStore {
     this.emit();
   }
 
-  pushToast(title: string, detail: string, accent = '#38bdf8'): void {
+  pushToast(
+    title: string,
+    detail: string,
+    accent = '#38bdf8',
+    priority: 'normal' | 'important' = 'normal',
+  ): void {
     const id = this.toastId++;
-    this.toasts = [...this.toasts.slice(-3), { id, title, detail, accent }];
+    const deduped = this.toasts.filter((t) => t.title !== title);
+    this.toasts = [...deduped.slice(-1), { id, title, detail, accent }];
     this.emit();
     if (typeof window !== 'undefined') {
+      const durationMs = priority === 'important' ? 3400 : 2500;
       setTimeout(() => {
         this.toasts = this.toasts.filter((t) => t.id !== id);
         this.emit();
-      }, 4200);
+      }, durationMs);
     }
   }
 
@@ -1122,7 +1124,7 @@ export class GameStore {
     return rounded;
   }
 
-  handleCoreShattered(): void {
+  handleCoreShattered(): boolean {
     const body = this.getCurrentBody();
     if (body.isSandbox) {
       this.pushToast(
@@ -1131,7 +1133,7 @@ export class GameStore {
         '#94a3b8',
       );
       this.emit();
-      return;
+      return false;
     }
     const galaxyShardMult = GALAXIES[body.galaxyIndex]?.shardMult ?? 1;
     const shardGain = Math.max(
@@ -1145,6 +1147,7 @@ export class GameStore {
     this.state.coreShards += shardGain;
     this.state.starlight += starGain;
 
+    let isFirstCrack = false;
     if (body.id.startsWith('endless-')) {
       this.state.endlessSectorLevel = Math.max(
         this.state.endlessSectorLevel,
@@ -1153,6 +1156,7 @@ export class GameStore {
       this.grantRelicDrop(body.tier);
     } else if (!body.id.startsWith('custom-')) {
       if (!this.state.crackedBodyIds.includes(body.id)) {
+        isFirstCrack = true;
         this.state.crackedBodyIds = [...this.state.crackedBodyIds, body.id];
         if (this.state.runTelemetry.tierCrackedAtSec[body.id] === undefined) {
           this.state.runTelemetry.tierCrackedAtSec[body.id] = Math.round(
@@ -1177,18 +1181,23 @@ export class GameStore {
       }
     }
 
-    const rewardStr =
-      starGain > 0 ? `+${shardGain} Core Shards & +${starGain} Starlight` : `+${shardGain} Core Shards`;
-    this.pushToast(
-      `CORE SHATTERED — ${body.name.toUpperCase()}`,
-      unlockedNext
-        ? `${rewardStr} • Unlocked ${unlockedNext.name} (${unlockedNext.diameter}³ scale)!`
-        : rewardStr,
-      '#ff3d8b',
-    );
+    const isMilestoneMoment = isFirstCrack || unlockedNext !== null;
+    if (isMilestoneMoment || !this.state.settings.autoCollapse) {
+      const rewardStr =
+        starGain > 0 ? `+${shardGain} Core Shards & +${starGain} Starlight` : `+${shardGain} Core Shards`;
+      this.pushToast(
+        `CORE SHATTERED — ${body.name.toUpperCase()}`,
+        unlockedNext
+          ? `${rewardStr} • Unlocked ${unlockedNext.name} (${unlockedNext.diameter}³ scale)!`
+          : rewardStr,
+        '#ff3d8b',
+        isMilestoneMoment ? 'important' : 'normal',
+      );
+    }
 
     this.saveNow();
     this.emit();
+    return isMilestoneMoment;
   }
 
   handleBodyCompleted(): void {
@@ -1206,6 +1215,7 @@ export class GameStore {
         `100% STRIP-MINED — ${body.name.toUpperCase()}`,
         `Permanent +${Math.round(body.masteryBonus * 100)}% Ore Value Mastery unlocked!`,
         '#34d399',
+        'important',
       );
     } else {
       const galaxyShardMult = GALAXIES[body.galaxyIndex]?.shardMult ?? 1;
@@ -1214,11 +1224,13 @@ export class GameStore {
         Math.round(body.coreShardReward * 0.5 * galaxyShardMult * this.stats.coreBountyMultiplier),
       );
       this.state.coreShards += bonusShards;
-      this.pushToast(
-        `${body.name.toUpperCase()} CLEARED`,
-        `Full excavation bonus: +${bonusShards} Core Shards`,
-        '#34d399',
-      );
+      if (!this.state.settings.autoCollapse) {
+        this.pushToast(
+          `${body.name.toUpperCase()} CLEARED`,
+          `Full excavation bonus: +${bonusShards} Core Shards`,
+          '#34d399',
+        );
+      }
     }
     this.saveNow();
     this.emit();

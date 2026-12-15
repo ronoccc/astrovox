@@ -1220,17 +1220,27 @@ body,
   }
 
   .toast-stack {
-    top: auto;
-    bottom: 110px;
+    top: max(84px, calc(env(safe-area-inset-top) + 78px));
+    bottom: auto;
     left: 10px;
     right: 10px;
     align-items: center;
+    gap: 5px;
   }
 
   .toast-card {
     min-width: 0;
-    width: min(340px, 100%);
-    padding: 7px 11px;
+    width: min(300px, 100%);
+    padding: 6px 10px;
+    border-radius: 9px;
+  }
+
+  .toast-title {
+    font-size: 11px;
+  }
+
+  .toast-detail {
+    font-size: 10.5px;
   }
 
   /* Modals & Full-Bleed Constellation Skill Tree on 4:3 & Mobile */
