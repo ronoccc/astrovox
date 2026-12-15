@@ -765,7 +765,7 @@ export const SKILL_NODES: SkillNodeDef[] = [
   },
   {
     id: 'sup_fleet_warp',
-    name: 'Astral Automation',
+    name: 'Astral Logistics',
     branch: 'supernova',
     x: 220,
     y: -460,
@@ -775,8 +775,8 @@ export const SKILL_NODES: SkillNodeDef[] = [
     baseCost: 4,
     costScale: 2.4,
     icon: '🚀',
-    description: 'Unlocks instant QoL automation (Auto-Overdrive, Auto-Advance, Auto-Buy) and expands orbital Fleet capacity.',
-    effectPerLevel: '+1 Fleet Ship, +45% Fleet Output & QoL Auto-Toggles',
+    description: 'Expands your Multi-Planet Idle Fleet docks and supercharges Raw Ore smelting supply.',
+    effectPerLevel: '+1 Fleet Ship, +45% Fleet Output & +40% Raw Ore Yield',
   },
   {
     id: 'sup_nova',

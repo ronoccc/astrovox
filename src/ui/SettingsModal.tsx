@@ -156,6 +156,25 @@ export const SettingsModal: React.FC<Props> = ({ store, onClose }) => {
             </label>
           )}
 
+          {store.hasAutoSmeltUnlocked() && (
+            <label
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                fontSize: 13,
+                cursor: 'pointer',
+              }}
+            >
+              <span>Auto-Smelt Affordable Refinery Alloys</span>
+              <input
+                type="checkbox"
+                checked={settings.autoSmelt}
+                onChange={(e) => store.updateSettings({ autoSmelt: e.target.checked })}
+              />
+            </label>
+          )}
+
           {store.hasAutoBuySkillsUnlocked() && (
             <label
               style={{

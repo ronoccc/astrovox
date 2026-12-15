@@ -109,6 +109,11 @@ export class SceneManager {
   private weakpointSpawnCooldown = 4.0;
   private weakpointChain = 0;
   private volatileCooldown = 0;
+  private pulsarCycleTimer = 0;
+  private weakpointIndicatorAccum = 0;
+  private readonly wpProjTmp = new THREE.Vector3();
+  private readonly wpCamDirTmp = new THREE.Vector3();
+  private readonly wpPosDirTmp = new THREE.Vector3();
 
   // Game-feel Juice: Trauma² shake, Micro Hit-Stop, FOV punch, Planet Warp-In bounce
   private hitStopRemaining = 0;
@@ -844,6 +849,9 @@ export class SceneManager {
     this.weakpointSpawnCooldown = 3.2;
     this.weakpointChain = 0;
     this.coreExposurePulse = 0;
+    this.pulsarCycleTimer = 0;
+    this.store.telemetry.pulsarSurgeActive = false;
+    this.store.telemetry.weakpointIndicator = null;
     this.syncTelemetry();
   }
 
@@ -874,9 +882,12 @@ export class SceneManager {
         break;
       }
       const dist = candidate.point.distanceTo(nearPos);
-      // Prefer a nearby but distinct voxel (3..14 vox away) to encourage rhythmic chaining!
-      const score = Math.abs(dist - 6.5);
-      if (dist > 2.2 && score < bestScore) {
+      const bodyRadius = this.world.currentBody?.radius ?? 8;
+      const minDist = Math.max(2.2, bodyRadius * 0.14);
+      const idealDist = Math.max(6.5, bodyRadius * 0.34);
+      // Scale chain hop distance with body size so chaining feels great on both pebbles & supergiants
+      const score = Math.abs(dist - idealDist);
+      if (dist > minDist && score < bestScore) {
         bestScore = score;
         bestHit = candidate;
       }
@@ -957,6 +968,12 @@ export class SceneManager {
 
     if (kind === 'swarm_frenzy') {
       if (!this.store.consumeOverdrive(costs[kind])) return false;
+      if (stats.overdriveRefundPct > 0) {
+        this.store.telemetry.overdriveCharge = Math.min(
+          100,
+          this.store.telemetry.overdriveCharge + costs[kind] * stats.overdriveRefundPct,
+        );
+      }
       this.store.recordOverdriveUse('swarm_frenzy');
       this.store.setSwarmFrenzyRemaining(10);
       if (!isAuto) {
@@ -974,6 +991,12 @@ export class SceneManager {
     const hit = this.currentHover ?? this.world.findSurfaceTarget(true);
     if (!hit) return false;
     if (!this.store.consumeOverdrive(costs[kind])) return false;
+    if (stats.overdriveRefundPct > 0) {
+      this.store.telemetry.overdriveCharge = Math.min(
+        100,
+        this.store.telemetry.overdriveCharge + costs[kind] * stats.overdriveRefundPct,
+      );
+    }
     this.store.recordOverdriveUse(kind);
     this.mothership.triggerRecoil(0.75);
     this.addTrauma(0.55);
@@ -1062,6 +1085,31 @@ export class SceneManager {
     }
 
     return false;
+  }
+
+  triggerCleanupSweep(): boolean {
+    if (this.implosionActive || !this.world.coreShattered) return false;
+    if (this.world.remainingVoxels <= 0 || this.world.totalInitialVoxels <= 0) return false;
+    const stats = this.store.getStats();
+    const remainingRatio = this.world.remainingVoxels / this.world.totalInitialVoxels;
+    if (remainingRatio > stats.cleanupSweepThreshold) return false;
+
+    const swept = this.world.sweepAllRemainingVoxels();
+    if (swept.length === 0) return false;
+
+    const body = this.store.getCurrentBody();
+    const earned = this.store.recordBrokenVoxels(swept, true, false, 'manualBeam', 'manualBeam');
+    const origin = new THREE.Vector3(0, 0, 0);
+    const camDir = this.camera.position.clone().normalize();
+    this.particles.spawnShockwave(origin, camDir, 0x34d399, body.radius * 2.1);
+    this.particles.spawnSparks(origin, 36, 0x34d399);
+    this.particles.spawnMagneticLoot(0, 0, 0, 0x34d399, 14);
+    this.addTrauma(0.5);
+    audioManager.playCoreShatter();
+    this.emitScreenPopup(origin, `SWEEP 100% +${formatNumber(earned)}`, '#34d399', true);
+    this.onBodyFinished();
+    this.syncTelemetry();
+    return true;
   }
 
   triggerBlackHoleCollapse(isAuto = false): boolean {
@@ -1397,13 +1445,18 @@ export class SceneManager {
     const giantMult = body.tier >= 7 ? stats.giantDamageMultiplier : 1;
     const siphonMult = 1 + this.world.getCompletionRatio() * 100 * stats.gravitySiphonPerPercent;
     const isEcho = stats.temporalEchoChance > 0 && Math.random() < stats.temporalEchoChance;
+    const mech = body.anomalyMechanic;
+    const isArmored = mech === 'armored_hull' || mech === 'singularity_flux';
+    const anomalyDmgMult = isArmored ? (isCrit ? 2.2 : 0.65) : 1.0;
+    const cryoRadiusMult = mech === 'cryo_shatter' && isCrit ? 1.35 : 1.0;
     const dmg =
       stats.beamDamage *
       giantMult *
       siphonMult *
+      anomalyDmgMult *
       (isCrit ? stats.critMultiplier : 1) *
       (isEcho ? 2 : 1);
-    const radius = stats.miningRadius + (isCrit ? stats.critRadiusBonus : 0);
+    const radius = (stats.miningRadius + (isCrit ? stats.critRadiusBonus : 0)) * cryoRadiusMult;
 
     const res = this.world.excavate(hit.x, hit.y, hit.z, radius, dmg, {
       coreDamageMult: stats.coreDamageMultiplier,
@@ -1540,58 +1593,7 @@ export class SceneManager {
       if (this.weakpointPos) {
         const wpDist = hit.point.distanceTo(this.weakpointPos);
         if (wpDist <= Math.max(2.4, radius + 1.35)) {
-          const prevWp = this.weakpointPos.clone();
-          this.weakpointChain++;
-          this.store.recordWeakpointHit(this.weakpointChain);
-          const wpMult = 4.5 + Math.min(10, this.weakpointChain - 1) * 0.75;
-          const wpRadius = Math.max(2.4, Math.min(8.5, radius + 1.8));
-          const wpRes = this.world.excavate(
-            Math.floor(prevWp.x),
-            Math.floor(prevWp.y),
-            Math.floor(prevWp.z),
-            wpRadius,
-            dmg * wpMult,
-            {
-              coreDamageMult: stats.coreDamageMultiplier,
-              hardnessPenetration: stats.hardnessPenetration,
-            },
-          );
-          this.addTrauma(0.42);
-          this.triggerHitStop(0.048, -1.2);
-          this.mothership.triggerRecoil(0.6);
-          audioManager.playWeakpointHit(this.weakpointChain);
-          this.particles.spawnShockwave(prevWp, hit.normal, 0xfde047, wpRadius * 2.2);
-          this.particles.spawnSparks(prevWp, 20, 0xfde047);
-          this.store.telemetry.overdriveCharge = Math.min(100, this.store.telemetry.overdriveCharge + 4);
-
-          if (wpRes.broken.length > 0) {
-            const wpCred = this.store.recordBrokenVoxels(
-              wpRes.broken.map((b) => b.material),
-              true,
-              true,
-              isCrit ? 'clickCrit' : 'manualBeam',
-              'weakpoint',
-            );
-            const chainBonus = this.store.grantDirectCredits(
-              wpCred * (0.35 + Math.min(10, this.weakpointChain) * 0.15),
-              isCrit ? 'clickCrit' : 'manualBeam',
-            );
-            this.emitScreenPopup(
-              prevWp,
-              `WEAKPOINT ×${this.weakpointChain} +${formatNumber(wpCred + chainBonus)}`,
-              '#fde047',
-              true,
-            );
-          } else {
-            this.emitScreenPopup(prevWp, `WEAKPOINT ×${this.weakpointChain}!`, '#fde047', true);
-          }
-          if (wpRes.coreShatteredNow) this.onCoreShatteredFX();
-          if (wpRes.bodyCompletedNow) this.onBodyFinished();
-
-          // Immediately chain to a nearby surface voxel!
-          this.weakpointPos = null;
-          this.weakpointGroup.visible = false;
-          this.spawnWeakpoint(prevWp);
+          this.detonateWeakpoint(hit.normal, dmg, radius, isCrit, false);
         }
       }
 
@@ -1606,9 +1608,9 @@ export class SceneManager {
             b.material === MaterialId.ExoticQuartz ||
             b.material === MaterialId.Solarite,
         );
-        if (volatileVoxel && Math.random() < 0.14) {
+        if (volatileVoxel && Math.random() < 0.14 + stats.volatileChanceBonus) {
           this.volatileCooldown = 1.4;
-          const vRad = Math.min(5.5, Math.max(3.0, radius + 1.4));
+          const vRad = Math.min(7.5, Math.max(3.0, radius + 1.4) * stats.volatileRadiusMult);
           const vPos = new THREE.Vector3(
             volatileVoxel.x + 0.5,
             volatileVoxel.y + 0.5,
@@ -1643,6 +1645,34 @@ export class SceneManager {
           }
           if (vBlast.coreShatteredNow) this.onCoreShatteredFX();
           if (vBlast.bodyCompletedNow) this.onBodyFinished();
+
+          // Void Echo Anomaly: Volatile detonations ripple a 2nd void shockwave
+          if (body.anomalyMechanic === 'void_echo') {
+            const echoBlast = this.world.excavate(
+              volatileVoxel.x,
+              volatileVoxel.y,
+              volatileVoxel.z,
+              Math.min(8.5, vRad * 1.25),
+              dmg * 2.6,
+              {
+                coreDamageMult: stats.coreDamageMultiplier,
+                hardnessPenetration: stats.hardnessPenetration,
+              },
+            );
+            this.particles.spawnShockwave(vPos, hit.normal, 0xa855f7, vRad * 2.6);
+            if (echoBlast.broken.length > 0) {
+              const eCred = this.store.recordBrokenVoxels(
+                echoBlast.broken.map((b) => b.material),
+                true,
+                true,
+                'manualBeam',
+                'volatile',
+              );
+              this.emitScreenPopup(vPos, `VOID ECHO +${formatNumber(eCred)}`, '#c084fc', true);
+            }
+            if (echoBlast.coreShatteredNow) this.onCoreShatteredFX();
+            if (echoBlast.bodyCompletedNow) this.onBodyFinished();
+          }
         }
       }
 
@@ -1681,6 +1711,136 @@ export class SceneManager {
     if (res.coreShatteredNow) this.onCoreShatteredFX();
     if (res.bodyCompletedNow) this.onBodyFinished();
     this.syncTelemetry();
+  }
+
+  private detonateWeakpoint(
+    normal: THREE.Vector3,
+    baseDmg: number,
+    baseRadius: number,
+    isCrit: boolean,
+    byDrone: boolean,
+  ): void {
+    if (!this.weakpointPos) return;
+    const stats = this.store.getStats();
+    const body = this.store.getCurrentBody();
+    const prevWp = this.weakpointPos.clone();
+    this.weakpointChain++;
+    this.store.recordWeakpointHit(this.weakpointChain);
+
+    const isArmored =
+      body.anomalyMechanic === 'armored_hull' || body.anomalyMechanic === 'singularity_flux';
+    const wpAnomalyBonus = isArmored ? 2.2 : 1.0;
+    const wpMult = (4.5 + Math.min(10, this.weakpointChain - 1) * 0.75) * wpAnomalyBonus;
+    const wpRadius = Math.max(2.4, Math.min(8.5, baseRadius + 1.8));
+    const wpRes = this.world.excavate(
+      Math.floor(prevWp.x),
+      Math.floor(prevWp.y),
+      Math.floor(prevWp.z),
+      wpRadius,
+      baseDmg * wpMult,
+      {
+        coreDamageMult: stats.coreDamageMultiplier,
+        hardnessPenetration: stats.hardnessPenetration,
+      },
+    );
+
+    this.addTrauma(byDrone ? 0.22 : 0.42);
+    if (!byDrone) {
+      this.triggerHitStop(0.048, -1.2);
+      this.mothership.triggerRecoil(0.6);
+    }
+    audioManager.playWeakpointHit(this.weakpointChain);
+    this.particles.spawnShockwave(prevWp, normal, 0xfde047, wpRadius * 2.2);
+    this.particles.spawnSparks(prevWp, 20, 0xfde047);
+
+    const odGain = this.store.telemetry.pulsarSurgeActive ? 8 : 4;
+    this.store.telemetry.overdriveCharge = Math.min(100, this.store.telemetry.overdriveCharge + odGain);
+
+    const creditSource = byDrone ? 'drones' : isCrit ? 'clickCrit' : 'manualBeam';
+    if (wpRes.broken.length > 0) {
+      const wpCred = this.store.recordBrokenVoxels(
+        wpRes.broken.map((b) => b.material),
+        !byDrone,
+        true,
+        creditSource,
+        'weakpoint',
+      );
+      const chainBonus = this.store.grantDirectCredits(
+        wpCred * (0.35 + Math.min(10, this.weakpointChain) * 0.15),
+        creditSource,
+      );
+      this.emitScreenPopup(
+        prevWp,
+        `${byDrone ? 'DRONE WP' : 'WEAKPOINT'} ×${this.weakpointChain} +${formatNumber(wpCred + chainBonus)}`,
+        '#fde047',
+        true,
+      );
+    } else {
+      this.emitScreenPopup(prevWp, `WEAKPOINT ×${this.weakpointChain}!`, '#fde047', true);
+    }
+    if (wpRes.coreShatteredNow) this.onCoreShatteredFX();
+    if (wpRes.bodyCompletedNow) this.onBodyFinished();
+
+    // Relic Special: Weakpoint Core Lance pierces a glowing shaft straight toward the planetary core
+    if (stats.weakpointCoreLance) {
+      const toCore = prevWp.clone().negate().normalize();
+      const lanceSteps = Math.min(10, Math.max(3, Math.round(body.radius * 0.35)));
+      const lanceEnd = prevWp.clone().addScaledVector(toCore, lanceSteps);
+      this.particles.spawnTransientBeam(prevWp, lanceEnd, 0x2dd4bf, 0.38);
+      for (let s = 2; s <= lanceSteps; s += 2) {
+        const lx = Math.round(prevWp.x + toCore.x * s);
+        const ly = Math.round(prevWp.y + toCore.y * s);
+        const lz = Math.round(prevWp.z + toCore.z * s);
+        const lRes = this.world.excavate(lx, ly, lz, 1.8, baseDmg * 3.2, {
+          coreDamageMult: stats.coreDamageMultiplier * 1.25,
+          hardnessPenetration: stats.hardnessPenetration,
+        });
+        if (lRes.broken.length > 0) {
+          this.store.recordBrokenVoxels(
+            lRes.broken.map((b) => b.material),
+            !byDrone,
+            false,
+            creditSource,
+            'weakpoint',
+          );
+        }
+        if (lRes.coreShatteredNow) this.onCoreShatteredFX();
+        if (lRes.bodyCompletedNow) this.onBodyFinished();
+      }
+    }
+
+    // Anomaly Mechanic: Void Echo detonates a 2nd shockwave on Weakpoints
+    if (body.anomalyMechanic === 'void_echo') {
+      const echoRes = this.world.excavate(
+        Math.floor(prevWp.x),
+        Math.floor(prevWp.y),
+        Math.floor(prevWp.z),
+        Math.min(9.0, wpRadius * 1.25),
+        baseDmg * wpMult * 0.55,
+        {
+          coreDamageMult: stats.coreDamageMultiplier,
+          hardnessPenetration: stats.hardnessPenetration,
+        },
+      );
+      this.particles.spawnShockwave(prevWp, normal, 0xa855f7, wpRadius * 2.6);
+      if (echoRes.broken.length > 0) {
+        const eCred = this.store.recordBrokenVoxels(
+          echoRes.broken.map((b) => b.material),
+          !byDrone,
+          true,
+          creditSource,
+          'weakpoint',
+        );
+        this.emitScreenPopup(prevWp, `VOID ECHO +${formatNumber(eCred)}`, '#c084fc', true);
+      }
+      if (echoRes.coreShatteredNow) this.onCoreShatteredFX();
+      if (echoRes.bodyCompletedNow) this.onBodyFinished();
+    }
+
+    // Immediately chain to a nearby surface voxel!
+    this.weakpointPos = null;
+    this.weakpointGroup.visible = false;
+    this.spawnWeakpoint(prevWp);
   }
 
   private onCoreShatteredFX(): void {
@@ -2041,6 +2201,19 @@ export class SceneManager {
       );
     }
 
+    // Anomaly Pulsar Surge 12s cycle (4s active magnetic surge)
+    const hasPulsar =
+      body.anomalyMechanic === 'pulsar_surge' || body.anomalyMechanic === 'singularity_flux';
+    if (hasPulsar && !this.implosionActive) {
+      this.pulsarCycleTimer = (this.pulsarCycleTimer + dt) % 12;
+      const surgeNow = this.pulsarCycleTimer < 4.0;
+      if (surgeNow !== this.store.telemetry.pulsarSurgeActive) {
+        this.store.updateTelemetry({ pulsarSurgeActive: surgeNow });
+      }
+    } else if (this.store.telemetry.pulsarSurgeActive) {
+      this.store.updateTelemetry({ pulsarSurgeActive: false });
+    }
+
     // Update Tectonic Weakpoint & Volatile Cooldown
     if (this.volatileCooldown > 0) this.volatileCooldown = Math.max(0, this.volatileCooldown - dt);
     if (this.weakpointPos && this.weakpointGroup.visible) {
@@ -2056,16 +2229,59 @@ export class SceneManager {
       const wy = Math.floor(this.weakpointPos.y);
       const wz = Math.floor(this.weakpointPos.z);
       if (this.weakpointLife <= 0 || this.world.getVoxel(wx, wy, wz) === MaterialId.Air) {
+        if (this.weakpointChain >= 2) {
+          this.emitScreenPopup(this.weakpointPos, `CHAIN ×${this.weakpointChain} ENDED`, '#94a3b8', false);
+        }
         this.weakpointPos = null;
         this.weakpointGroup.visible = false;
         this.weakpointChain = 0;
-        this.weakpointSpawnCooldown = 6.5;
+        this.weakpointSpawnCooldown = this.store.telemetry.pulsarSurgeActive ? 2.8 : 6.5;
+        this.store.updateTelemetry({ weakpointIndicator: null });
+      } else {
+        // Project Weakpoint to screen space for off-screen / back-of-planet directional indicator
+        this.weakpointIndicatorAccum += realDt;
+        if (this.weakpointIndicatorAccum >= 0.08) {
+          this.weakpointIndicatorAccum = 0;
+          this.wpProjTmp.copy(this.weakpointGroup.position).project(this.camera);
+          const behindCamera = this.wpProjTmp.z > 1;
+          let sx = this.wpProjTmp.x * 0.5 + 0.5;
+          let sy = -this.wpProjTmp.y * 0.5 + 0.5;
+          if (behindCamera) {
+            sx = 1 - sx;
+            sy = 1 - sy;
+          }
+          const offscreen = behindCamera || sx < 0.06 || sx > 0.94 || sy < 0.08 || sy > 0.92;
+          this.wpCamDirTmp.copy(this.camera.position).normalize();
+          this.wpPosDirTmp.copy(this.weakpointPos).normalize();
+          const behindPlanet = this.wpCamDirTmp.dot(this.wpPosDirTmp) < -0.12;
+
+          if (offscreen || behindPlanet) {
+            const dx = sx - 0.5;
+            const dy = sy - 0.5;
+            const angleRad = Math.atan2(dy, dx);
+            const clampedX = Math.max(0.06, Math.min(0.94, 0.5 + Math.cos(angleRad) * 0.42));
+            const clampedY = Math.max(0.14, Math.min(0.84, 0.5 + Math.sin(angleRad) * 0.36));
+            this.store.updateTelemetry({
+              weakpointIndicator: {
+                active: true,
+                offscreen,
+                behindPlanet,
+                screenX: offscreen ? clampedX : Math.max(0.08, Math.min(0.92, sx)),
+                screenY: offscreen ? clampedY : Math.max(0.14, Math.min(0.84, sy)),
+                angleDeg: (angleRad * 180) / Math.PI,
+                chain: this.weakpointChain,
+              },
+            });
+          } else if (this.store.telemetry.weakpointIndicator !== null) {
+            this.store.updateTelemetry({ weakpointIndicator: null });
+          }
+        }
       }
     } else if (!this.implosionActive && this.world.remainingVoxels > 0) {
-      this.weakpointSpawnCooldown -= dt;
+      this.weakpointSpawnCooldown -= dt * (this.store.telemetry.pulsarSurgeActive ? 2.0 : 1.0);
       if (this.weakpointSpawnCooldown <= 0) {
         this.spawnWeakpoint();
-        this.weakpointSpawnCooldown = 8.0;
+        this.weakpointSpawnCooldown = this.store.telemetry.pulsarSurgeActive ? 4.0 : 8.0;
       }
     }
 
@@ -2272,6 +2488,16 @@ export class SceneManager {
         }
         if (res.coreShatteredNow) this.onCoreShatteredFX();
         if (res.bodyCompletedNow) this.onBodyFinished();
+
+        // Relic Special: Swarm Sync / Sovereign Armada allows orbital drones to detonate Weakpoints!
+        if (
+          stats.droneWeakpointHunter &&
+          this.weakpointPos &&
+          strike.point.distanceTo(this.weakpointPos) <= Math.max(3.2, strike.radius + 1.8)
+        ) {
+          const wpNormal = strike.point.clone().normalize();
+          this.detonateWeakpoint(wpNormal, effectiveDroneDmg, strike.radius, false, true);
+        }
       },
     );
     if (droneBrokeAny) {

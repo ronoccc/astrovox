@@ -12,7 +12,7 @@ interface Props {
 
 export const RefineryModal: React.FC<Props> = ({ store, onClose }) => {
   const state = store.getState();
-  const autoSmeltUnlocked = state.completedResearch.includes('res_auto_smelt');
+  const autoSmeltUnlocked = store.hasAutoSmeltUnlocked();
 
   return (
     <div className="modal-backdrop" onClick={onClose}>

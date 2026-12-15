@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Anvil,
   Bomb,
   BookOpen,
   Compass,
+  Crosshair,
   Eye,
   Flame,
   Gem,
@@ -18,8 +20,8 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { CELESTIAL_BODIES } from '../game/CelestialBodies';
-import { getUnlockedFeatures } from '../game/FeatureUnlocks';
+import { ANOMALY_MECHANIC_META, CELESTIAL_BODIES } from '../game/CelestialBodies';
+import { getNextObjective, getUnlockedFeatures } from '../game/FeatureUnlocks';
 import { formatNumber, GameStore } from '../game/GameStore';
 import { SKILL_NODES } from '../game/SkillTreeData';
 
@@ -29,6 +31,7 @@ export type HudModalKind =
   | 'codex'
   | 'prestige'
   | 'relics'
+  | 'refinery'
   | 'forge'
   | 'settings';
 
@@ -44,6 +47,7 @@ interface Props {
   onToggleFullscreen: () => void;
   onTriggerXRay: () => void;
   onTriggerSuperWeapon: (kind: 'solar_lance' | 'antimatter_bomb' | 'swarm_frenzy') => void;
+  onTriggerCleanupSweep: () => void;
   onTriggerBlackHole: () => void;
   onOpenModal: (modal: HudModalKind) => void;
 }
@@ -60,6 +64,7 @@ export const HudOverlay: React.FC<Props> = ({
   onToggleFullscreen,
   onTriggerXRay,
   onTriggerSuperWeapon,
+  onTriggerCleanupSweep,
   onTriggerBlackHole,
   onOpenModal,
 }) => {
@@ -81,11 +86,24 @@ export const HudOverlay: React.FC<Props> = ({
       : 0;
 
   const unlocked = getUnlockedFeatures(state);
+  const nextObjective = getNextObjective(state, tel, body);
   const affordableCount = SKILL_NODES.filter((n) => store.canAffordSkill(n.id)).length;
+  const affordableAlloys = store.getAffordableAlloyCount();
   const showShards = state.coreShards > 0 || state.crackedBodyIds.length > 0 || unlocked.starmap;
   const showStarlight = state.starlight > 0 || state.unlockedBodyIds.includes('halley-x');
   const showAstral = unlocked.prestige;
   const charge = tel.overdriveCharge;
+  const remainingRatio =
+    tel.totalInitialVoxels > 0 ? tel.remainingVoxels / tel.totalInitialVoxels : 1;
+  const canCleanupSweep =
+    tel.coreShattered &&
+    tel.remainingVoxels > 0 &&
+    remainingRatio <= stats.cleanupSweepThreshold;
+  const anomalyMeta = body.anomalyMechanic ? ANOMALY_MECHANIC_META[body.anomalyMechanic] : null;
+  const showAutoStrip =
+    state.crackedBodyIds.length >= 1 ||
+    store.hasAutoOverdriveUnlocked() ||
+    store.hasAutoSmeltUnlocked();
 
   // Subtle currency pop overshoot on big payouts (Weakpoints, Volatiles, Core Cracks)
   const prevCredRef = useRef(state.credits);
@@ -110,6 +128,29 @@ export const HudOverlay: React.FC<Props> = ({
 
   return (
     <div className="hud-layer">
+      {/* Weakpoint Off-Screen / Back-of-Planet Directional Indicator */}
+      {tel.weakpointIndicator && tel.weakpointIndicator.active && (
+        <div
+          className="weakpoint-edge-indicator"
+          style={{
+            left: `${tel.weakpointIndicator.screenX * 100}%`,
+            top: `${tel.weakpointIndicator.screenY * 100}%`,
+          }}
+        >
+          <span
+            className="weakpoint-edge-arrow"
+            style={{ transform: `rotate(${tel.weakpointIndicator.angleDeg}deg)` }}
+          >
+            ➤
+          </span>
+          <span className="weakpoint-edge-label">
+            <Crosshair size={11} />
+            {tel.weakpointIndicator.behindPlanet ? 'ORBIT: ' : ''}
+            WEAKPOINT{tel.weakpointIndicator.chain > 0 ? ` ×${tel.weakpointIndicator.chain}` : ''}
+          </span>
+        </div>
+      )}
+
       {/* Top Row */}
       <div className="hud-top">
         {/* Left Column: Brand + Optional Perf Telemetry */}
@@ -127,6 +168,19 @@ export const HudOverlay: React.FC<Props> = ({
             </div>
             <div className="body-name">{body.name}</div>
             <div className="body-class">{body.classification}</div>
+            {anomalyMeta && (
+              <div
+                className="anomaly-mechanic-pill"
+                style={{
+                  borderColor: `${anomalyMeta.color}66`,
+                  background: `${anomalyMeta.color}1c`,
+                  color: anomalyMeta.color,
+                }}
+                title={anomalyMeta.description}
+              >
+                ✦ {anomalyMeta.label}: {anomalyMeta.description}
+              </div>
+            )}
             {body.traits && body.traits.length > 0 && (
               <div className="hud-body-traits">
                 {body.traits.map((t) => (
@@ -251,6 +305,23 @@ export const HudOverlay: React.FC<Props> = ({
             </div>
           )}
 
+          {tel.pulsarSurgeActive && (
+            <div
+              className="bar-header"
+              style={{
+                color: '#e9d5ff',
+                fontWeight: 700,
+                background: 'rgba(192, 132, 252, 0.2)',
+                border: '1px solid rgba(192, 132, 252, 0.55)',
+                borderRadius: 8,
+                padding: '4px 8px',
+              }}
+            >
+              <span>⚡ PULSAR SURGE ACTIVE</span>
+              <span>2× Weakpoints &amp; Overdrive!</span>
+            </div>
+          )}
+
           {tel.swarmFrenzyRemaining > 0 && (
             <div className="bar-header" style={{ color: '#fde047', fontWeight: 700 }}>
               <span>⚡ SWARM FRENZY ACTIVE</span>
@@ -266,21 +337,42 @@ export const HudOverlay: React.FC<Props> = ({
           )}
 
           {tel.coreShattered && tel.remainingVoxels > 0 && (
-            <button
-              className="buy-btn"
-              style={{
-                padding: '7px 10px',
-                fontSize: 12,
-                marginTop: 2,
-                background:
-                  'linear-gradient(135deg, rgba(192, 132, 252, 0.3), rgba(255, 61, 139, 0.28))',
-                borderColor: 'rgba(192, 132, 252, 0.7)',
-                color: '#f5d0fe',
-              }}
-              onClick={onTriggerBlackHole}
-            >
-              ◉ Collapse into Black Hole
-            </button>
+            <div style={{ display: 'flex', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
+              {canCleanupSweep && (
+                <button
+                  className="buy-btn"
+                  style={{
+                    flex: 1,
+                    padding: '7px 10px',
+                    fontSize: 12,
+                    background:
+                      'linear-gradient(135deg, rgba(52, 211, 153, 0.32), rgba(45, 212, 191, 0.28))',
+                    borderColor: 'rgba(52, 211, 153, 0.75)',
+                    color: '#a7f3d0',
+                  }}
+                  onClick={onTriggerCleanupSweep}
+                  title="Vaporize remaining fragments for full credits & 100% Strip-Mine Mastery!"
+                >
+                  ✦ Sweep {(remainingRatio * 100).toFixed(1)}% (100% Mastery!)
+                </button>
+              )}
+              <button
+                className="buy-btn"
+                style={{
+                  flex: 1,
+                  padding: '7px 10px',
+                  fontSize: 12,
+                  background:
+                    'linear-gradient(135deg, rgba(192, 132, 252, 0.3), rgba(255, 61, 139, 0.28))',
+                  borderColor: 'rgba(192, 132, 252, 0.7)',
+                  color: '#f5d0fe',
+                }}
+                onClick={onTriggerBlackHole}
+                title="Collapse immediately for 35% salvage credits (skips 100% Strip-Mine Mastery)"
+              >
+                ◉ Black Hole Collapse
+              </button>
+            </div>
           )}
         </div>
 
@@ -289,7 +381,14 @@ export const HudOverlay: React.FC<Props> = ({
           <div className="currency-chip">
             <span className="currency-dot" style={{ background: '#38bdf8', boxShadow: '0 0 8px #38bdf8' }} />
             <div>
-              <span className="currency-label">Credits</span>
+              <span className="currency-label">
+                Credits
+                {tel.creditsPerSec >= 1 && (
+                  <span style={{ color: '#34d399', marginLeft: 5, fontWeight: 700 }}>
+                    +{formatNumber(tel.creditsPerSec)}/s
+                  </span>
+                )}
+              </span>
               <span key={credPopKey} className={`currency-value ${credPopKey > 0 ? 'pop' : ''}`}>
                 {formatNumber(state.credits)}
               </span>
@@ -330,20 +429,81 @@ export const HudOverlay: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Bottom Area: Onboarding Goal + Overdrive/Active Bar + Main Dock */}
+      {/* Bottom Area: Persistent Next-Objective + Surfaced Automation + Overdrive + Main Dock */}
       <div className="hud-bottom-stack">
-        {/* First-60s Onboarding Goal */}
-        {!unlocked.skillTree && (
-          <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <div className="glass-panel onboarding-goal-pill">
-              <Sparkles size={14} color="#38bdf8" />
-              <span>
-                Mine glowing ore veins to reach <strong>80 Credits</strong> &amp; unlock{' '}
-                <strong>Constellation Upgrades</strong> ({formatNumber(state.totalCreditsEarned)} / 80)
-              </span>
-            </div>
+        {/* Persistent Next-Objective Tracker */}
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="glass-panel onboarding-goal-pill">
+            <Sparkles size={13} color={nextObjective.accent} />
+            <span>{nextObjective.label}</span>
+            <span
+              className="tier-badge"
+              style={{
+                fontSize: 10,
+                padding: '1px 7px',
+                borderColor: `${nextObjective.accent}66`,
+                color: nextObjective.accent,
+              }}
+            >
+              {nextObjective.progressText}
+            </span>
           </div>
-        )}
+
+          {/* Surfaced QoL Automation Quick-Toggles */}
+          {showAutoStrip && (
+            <div className="glass-panel auto-toggle-strip">
+              <button
+                className={`auto-pill ${state.settings.autoCollapse ? 'on' : ''}`}
+                onClick={() => store.updateSettings({ autoCollapse: !state.settings.autoCollapse })}
+                title="Automatically trigger Black Hole Collapse 2s after Core Shatter"
+              >
+                Auto-Collapse
+              </button>
+              {store.hasAutoOverdriveUnlocked() && (
+                <button
+                  className={`auto-pill ${state.settings.autoOverdrive ? 'on' : ''}`}
+                  onClick={() =>
+                    store.updateSettings({ autoOverdrive: !state.settings.autoOverdrive })
+                  }
+                  title="Automatically unleash Overdrive at 100% charge"
+                >
+                  Auto-OD
+                </button>
+              )}
+              {store.hasAutoSmeltUnlocked() && (
+                <button
+                  className={`auto-pill ${state.settings.autoSmelt ? 'on' : ''}`}
+                  onClick={() => store.updateSettings({ autoSmelt: !state.settings.autoSmelt })}
+                  title="Automatically smelt affordable Refinery Alloys"
+                >
+                  Auto-Smelt
+                </button>
+              )}
+              {store.hasAutoBuySkillsUnlocked() && (
+                <button
+                  className={`auto-pill ${state.settings.autoBuySkills ? 'on' : ''}`}
+                  onClick={() =>
+                    store.updateSettings({ autoBuySkills: !state.settings.autoBuySkills })
+                  }
+                  title="Automatically buy affordable Credit skills"
+                >
+                  Auto-Skills
+                </button>
+              )}
+              {store.hasAutoAdvanceUnlocked() && (
+                <button
+                  className={`auto-pill ${state.settings.autoAdvanceBody ? 'on' : ''}`}
+                  onClick={() =>
+                    store.updateSettings({ autoAdvanceBody: !state.settings.autoAdvanceBody })
+                  }
+                  title="Automatically warp to highest unlocked world on collapse"
+                >
+                  Auto-Warp
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Active Abilities Bar: Overdrive Super-Weapons + X-Ray Scanner */}
         {(unlocked.overdrive || stats.xrayUnlocked) && (
@@ -460,6 +620,18 @@ export const HudOverlay: React.FC<Props> = ({
                 <button className="dock-btn" onClick={() => onOpenModal('starmap')}>
                   <Globe size={16} color="#34d399" />
                   <span>Starmap</span>
+                </button>
+              )}
+
+              {unlocked.refinery && (
+                <button className="dock-btn" onClick={() => onOpenModal('refinery')}>
+                  <Anvil size={16} color="#fb923c" />
+                  <span>Refinery</span>
+                  {affordableAlloys > 0 && (
+                    <span className="dock-badge" style={{ background: '#fb923c', color: '#271002' }}>
+                      {affordableAlloys}
+                    </span>
+                  )}
                 </button>
               )}
 

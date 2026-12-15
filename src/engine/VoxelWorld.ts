@@ -424,6 +424,36 @@ export class VoxelWorld {
     return bestHit;
   }
 
+  /**
+   * Vaporizes all remaining voxels on the current body (used by the final-5% Strip-Mine Cleanup Sweep)
+   * and returns every cleared MaterialId so full credits & raw ores are awarded.
+   */
+  sweepAllRemainingVoxels(): MaterialId[] {
+    const swept: MaterialId[] = [];
+    for (const chunk of this.chunks.values()) {
+      let chunkTouched = false;
+      for (let z = 0; z < CHUNK_SIZE; z++) {
+        for (let y = 0; y < CHUNK_SIZE; y++) {
+          for (let x = 0; x < CHUNK_SIZE; x++) {
+            const mat = chunk.get(x, y, z);
+            if (mat !== MaterialId.Air) {
+              chunk.set(x, y, z, MaterialId.Air);
+              swept.push(mat);
+              chunkTouched = true;
+            }
+          }
+        }
+      }
+      if (chunkTouched) {
+        this.enqueueDirty(chunk);
+      }
+    }
+    this.remainingVoxels = 0;
+    this.remainingCoreVoxels = 0;
+    this.coreShattered = true;
+    return swept;
+  }
+
   getCompletionRatio(): number {
     if (this.totalInitialVoxels <= 0) return 0;
     return 1 - this.remainingVoxels / this.totalInitialVoxels;

@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { CheckCircle2, Crown, Globe, Lock, Minus, Plus, RefreshCw, Rocket, X } from 'lucide-react';
 import { CELESTIAL_BODIES } from '../game/CelestialBodies';
 import { getUnlockedFeatures } from '../game/FeatureUnlocks';
-import { GALAXIES } from '../game/GalaxyProgression';
+import { GALAXIES, materialToRawOre, RAW_ORES } from '../game/GalaxyProgression';
 import { formatNumber, GameStore } from '../game/GameStore';
+import { MaterialId } from '../engine/VoxelConstants';
 
 interface Props {
   store: GameStore;
@@ -65,6 +66,7 @@ export const StarmapModal: React.FC<Props> = ({ store, onClose }) => {
                 }}
               >
                 <Rocket size={12} /> Idle Fleet: {assignedTotal} / {stats.maxFleetShips} Ships
+                {assignedTotal > 0 && ` (+${formatNumber(store.getTotalFleetCreditsPerSec())}/s)`}
               </span>
             )}
           </div>
@@ -189,45 +191,72 @@ export const StarmapModal: React.FC<Props> = ({ store, onClose }) => {
                   </div>
 
                   <div style={{ marginTop: 'auto', paddingTop: 4, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {unlocked && unlockedFeatures.fleetInStarmap && (
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          padding: '4px 8px',
-                          borderRadius: 8,
-                          background: 'rgba(15, 23, 42, 0.55)',
-                          border: '1px solid rgba(148, 163, 184, 0.2)',
-                          fontSize: 11,
-                          fontFamily: 'var(--font-mono)',
-                        }}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#94a3b8' }}>
-                          <Rocket size={12} color="#38bdf8" /> Fleet: {state.fleetAssignments[body.id] ?? 0}
-                        </span>
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          <button
-                            className="icon-btn"
-                            style={{ width: 24, height: 24 }}
-                            disabled={(state.fleetAssignments[body.id] ?? 0) <= 0}
-                            onClick={() => store.assignFleetShip(body.id, -1)}
-                            title="Recall 1 Fleet Ship"
-                          >
-                            <Minus size={12} />
-                          </button>
-                          <button
-                            className="icon-btn"
-                            style={{ width: 24, height: 24 }}
-                            disabled={assignedTotal >= stats.maxFleetShips}
-                            onClick={() => store.assignFleetShip(body.id, 1)}
-                            title="Assign 1 Fleet Ship to mine passively"
-                          >
-                            <Plus size={12} />
-                          </button>
+                    {unlocked && unlockedFeatures.fleetInStarmap && (() => {
+                      const shipsHere = state.fleetAssignments[body.id] ?? 0;
+                      const shipRate = store.getFleetShipRateForBody(body.id);
+                      const oreKeys = Array.from(
+                        new Set(
+                          body.primaryMaterials
+                            .filter((m) => m !== MaterialId.CoreMatter && m !== MaterialId.AncientRelic)
+                            .map((m) => materialToRawOre(m))
+                            .filter((k): k is NonNullable<typeof k> => k !== null),
+                        ),
+                      );
+                      const oreLabels = oreKeys
+                        .map((k) => RAW_ORES.find((o) => o.key === k)?.name.split(' ').pop() ?? k)
+                        .slice(0, 3)
+                        .join(', ');
+                      return (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 4,
+                            padding: '5px 8px',
+                            borderRadius: 8,
+                            background: 'rgba(15, 23, 42, 0.55)',
+                            border: '1px solid rgba(148, 163, 184, 0.2)',
+                            fontSize: 11,
+                            fontFamily: 'var(--font-mono)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#94a3b8' }}>
+                              <Rocket size={12} color="#38bdf8" /> Fleet: {shipsHere}
+                              <span style={{ color: '#34d399' }}>
+                                (+{formatNumber(shipsHere > 0 ? shipsHere * shipRate : shipRate)}/s
+                                {shipsHere === 0 ? ' ea' : ''})
+                              </span>
+                            </span>
+                            <div style={{ display: 'flex', gap: 4 }}>
+                              <button
+                                className="icon-btn"
+                                style={{ width: 24, height: 24 }}
+                                disabled={shipsHere <= 0}
+                                onClick={() => store.assignFleetShip(body.id, -1)}
+                                title="Recall 1 Fleet Ship"
+                              >
+                                <Minus size={12} />
+                              </button>
+                              <button
+                                className="icon-btn"
+                                style={{ width: 24, height: 24 }}
+                                disabled={assignedTotal >= stats.maxFleetShips}
+                                onClick={() => store.assignFleetShip(body.id, 1)}
+                                title="Assign 1 Fleet Ship to mine passively"
+                              >
+                                <Plus size={12} />
+                              </button>
+                            </div>
+                          </div>
+                          {oreLabels && (
+                            <div style={{ fontSize: 10, color: '#fb923c' }}>
+                              Refinery Ores: {oreLabels}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                     {unlocked ? (
                       <button
                         className="buy-btn"

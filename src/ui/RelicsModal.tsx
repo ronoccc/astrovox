@@ -2,7 +2,13 @@ import React from 'react';
 import { Gem, X } from 'lucide-react';
 import { audioManager } from '../game/AudioManager';
 import { GameStore } from '../game/GameStore';
-import { RARITY_COLORS, RELIC_MAP, RELIC_MODULES } from '../game/RelicSystem';
+import {
+  getRelicLevelMultiplier,
+  MAX_RELIC_LEVEL,
+  RARITY_COLORS,
+  RELIC_MAP,
+  RELIC_MODULES,
+} from '../game/RelicSystem';
 
 interface Props {
   store: GameStore;
@@ -31,7 +37,8 @@ export const RelicsModal: React.FC<Props> = ({ store, onClose }) => {
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <p style={{ margin: 0, fontSize: 13, color: '#94a3b8' }}>
             Crack planetary Cores and mine buried <strong>Ancient Relic</strong> voxels to discover
-            equippable Relic Modules. Supernova Prestige unlocks a 4th Rig Slot.
+            equippable Relic Modules. Duplicate drops automatically <strong>Fuse</strong> up to{' '}
+            <strong style={{ color: '#fde047' }}>Lv {MAX_RELIC_LEVEL}</strong> (+25% power per level)!
           </p>
 
           {/* Active Rig Loadout Slots */}
@@ -46,6 +53,8 @@ export const RelicsModal: React.FC<Props> = ({ store, onClose }) => {
               const rid = state.equippedRelicIds[idx];
               const def = rid ? RELIC_MAP[rid] : null;
               const style = def ? RARITY_COLORS[def.rarity] : null;
+              const lv = def ? store.getRelicLevel(def.id) : 0;
+              const lvPct = lv > 1 ? Math.round((getRelicLevelMultiplier(lv) - 1) * 100) : 0;
 
               return (
                 <div
@@ -62,19 +71,46 @@ export const RelicsModal: React.FC<Props> = ({ store, onClose }) => {
                     <>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ fontSize: 20 }}>{def.icon}</span>
-                        <span
-                          style={{
-                            fontSize: 10,
-                            fontWeight: 700,
-                            textTransform: 'uppercase',
-                            color: style!.text,
-                          }}
-                        >
-                          {def.rarity}
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span
+                            className="tier-badge"
+                            style={{ fontSize: 9.5, padding: '1px 6px' }}
+                          >
+                            LV {lv}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              textTransform: 'uppercase',
+                              color: style!.text,
+                            }}
+                          >
+                            {def.rarity}
+                          </span>
+                        </div>
                       </div>
                       <div style={{ fontWeight: 700, fontSize: 13 }}>{def.name}</div>
-                      <div style={{ fontSize: 11, color: '#e2e8f0' }}>{def.effectText}</div>
+                      <div style={{ fontSize: 11, color: '#e2e8f0' }}>
+                        {def.effectText}
+                        {lvPct > 0 && (
+                          <span style={{ color: '#34d399', fontWeight: 700 }}> (+{lvPct}% Fusion)</span>
+                        )}
+                      </div>
+                      {def.specialText && (
+                        <div
+                          style={{
+                            fontSize: 10.5,
+                            color: '#fde047',
+                            background: 'rgba(253, 224, 71, 0.12)',
+                            border: '1px solid rgba(253, 224, 71, 0.3)',
+                            borderRadius: 6,
+                            padding: '3px 6px',
+                          }}
+                        >
+                          ✦ {def.specialText}
+                        </div>
+                      )}
                       <button
                         className="buy-btn secondary"
                         style={{ padding: '5px 8px', fontSize: 11, marginTop: 4 }}
@@ -113,6 +149,8 @@ export const RelicsModal: React.FC<Props> = ({ store, onClose }) => {
               const owned = state.ownedRelicIds.includes(relic.id);
               const equipped = state.equippedRelicIds.includes(relic.id);
               const rColor = RARITY_COLORS[relic.rarity];
+              const lv = store.getRelicLevel(relic.id);
+              const lvPct = lv > 1 ? Math.round((getRelicLevelMultiplier(lv) - 1) * 100) : 0;
 
               return (
                 <div
@@ -125,23 +163,53 @@ export const RelicsModal: React.FC<Props> = ({ store, onClose }) => {
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: 20 }}>{owned ? relic.icon : '?'}</span>
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 700,
-                        textTransform: 'uppercase',
-                        color: rColor.text,
-                      }}
-                    >
-                      {relic.rarity}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {owned && (
+                        <span className="tier-badge" style={{ fontSize: 9.5, padding: '1px 6px' }}>
+                          LV {lv}/{MAX_RELIC_LEVEL}
+                        </span>
+                      )}
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          color: rColor.text,
+                        }}
+                      >
+                        {relic.rarity}
+                      </span>
+                    </div>
                   </div>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>
                     {owned ? relic.name : 'Undiscovered Relic'}
                   </div>
                   <div style={{ fontSize: 11.5, color: '#cbd5e1', lineHeight: 1.4 }}>
-                    {owned ? relic.effectText : 'Crack higher-tier Cores or mine Ancient Relics to find.'}
+                    {owned ? (
+                      <>
+                        {relic.effectText}
+                        {lvPct > 0 && (
+                          <span style={{ color: '#34d399', fontWeight: 700 }}> (+{lvPct}% Fusion)</span>
+                        )}
+                      </>
+                    ) : (
+                      'Crack higher-tier Cores or mine Ancient Relics to find.'
+                    )}
                   </div>
+                  {owned && relic.specialText && (
+                    <div
+                      style={{
+                        fontSize: 10.5,
+                        color: '#fde047',
+                        background: 'rgba(253, 224, 71, 0.12)',
+                        border: '1px solid rgba(253, 224, 71, 0.3)',
+                        borderRadius: 6,
+                        padding: '3px 6px',
+                      }}
+                    >
+                      ✦ {relic.specialText}
+                    </div>
+                  )}
                   {owned && (
                     <button
                       className={`buy-btn ${equipped ? 'secondary' : ''}`}

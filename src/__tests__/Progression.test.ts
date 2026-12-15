@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createCustomBody, createEndlessBody } from '../game/CustomBodyForge';
-import { getUnlockedFeatures } from '../game/FeatureUnlocks';
+import { getNextObjective, getUnlockedFeatures } from '../game/FeatureUnlocks';
 import { GameStore } from '../game/GameStore';
 import { computeEffectiveStats } from '../game/StatsCalculator';
 import { MaterialId } from '../engine/VoxelConstants';
+import { VoxelWorld } from '../engine/VoxelWorld';
+import { CELESTIAL_BODIES } from '../game/CelestialBodies';
 
 describe('Progression, Constellation Skill Tree & Prestige', () => {
   it('computes compounded stats from all branches including Quantum & mastery', () => {
@@ -201,5 +203,45 @@ describe('Progression, Constellation Skill Tree & Prestige', () => {
     expect(parsed.schemaVersion).toBe(1);
     expect(parsed.runTelemetry.tierCrackedAtSec['pebble-7']).toBe(35);
     expect(parsed.effectiveStats.beamDamage).toBeGreaterThan(2);
+  });
+
+  it('unlocks Refinery smelting, fuses duplicate Relics with mechanical perks, and sweeps final voxels', () => {
+    const store = new GameStore();
+
+    // 1. Refinery unlocks & Alloy smelting boosts stats
+    store.recordBrokenVoxels(Array(90).fill(MaterialId.IronOre), true);
+    expect(getUnlockedFeatures(store.getState()).refinery).toBe(true);
+    expect(store.getAffordableAlloyCount()).toBeGreaterThanOrEqual(1);
+    const dmgBeforeSmelt = store.getStats().beamDamage;
+    expect(store.smeltAlloy('alloy_ferrium')).toBe(true);
+    expect(store.getStats().beamDamage).toBeGreaterThan(dmgBeforeSmelt);
+
+    // 2. Relic mechanical perks & duplicate fusion level scaling
+    const baseStats = computeEffectiveStats({}, [], 0, ['rel_drone_relay', 'rel_vein_compass', 'rel_overdrive_cell'], false, [], false, {
+      relicLevels: { rel_drone_relay: 1, rel_vein_compass: 1, rel_overdrive_cell: 1 },
+    });
+    const fusedStats = computeEffectiveStats({}, [], 0, ['rel_drone_relay', 'rel_vein_compass', 'rel_overdrive_cell'], false, [], false, {
+      relicLevels: { rel_drone_relay: 3, rel_vein_compass: 3, rel_overdrive_cell: 3 },
+    });
+    expect(baseStats.droneWeakpointHunter).toBe(true);
+    expect(baseStats.cleanupSweepThreshold).toBeCloseTo(0.08, 5);
+    expect(baseStats.overdriveRefundPct).toBeCloseTo(0.15, 5);
+    expect(fusedStats.droneDamage).toBeGreaterThan(baseStats.droneDamage);
+
+    // 3. Rolling Credits/sec telemetry & Next-Objective tracker
+    store.tickBackgroundSystems(1);
+    expect(store.telemetry.creditsPerSec).toBeGreaterThan(0);
+    const obj = getNextObjective(store.getState(), store.telemetry, store.getCurrentBody());
+    expect(obj.label).toContain('Pebble-7 Core');
+
+    // 4. VoxelWorld cleanup sweep clears all remaining voxels cleanly
+    const world = new VoxelWorld();
+    world.loadBody(CELESTIAL_BODIES[0]);
+    const initial = world.remainingVoxels;
+    expect(initial).toBeGreaterThan(0);
+    const swept = world.sweepAllRemainingVoxels();
+    expect(swept.length).toBe(initial);
+    expect(world.remainingVoxels).toBe(0);
+    expect(world.coreShattered).toBe(true);
   });
 });

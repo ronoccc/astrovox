@@ -14,7 +14,7 @@ import {
   getCosmicPerkCost,
   RESEARCH_MAP,
 } from './ProgressionSystems';
-import { rollRelicDrop } from './RelicSystem';
+import { getRelicLevelMultiplier, MAX_RELIC_LEVEL, rollRelicDrop } from './RelicSystem';
 import { CurrencyType, getSkillCost, SKILL_MAP, SKILL_NODES } from './SkillTreeData';
 import { computeEffectiveStats, EffectiveStats } from './StatsCalculator';
 import { MATERIALS, MaterialId } from '../engine/VoxelConstants';
@@ -119,6 +119,7 @@ export interface SaveState {
   cosmicPerks: Record<string, number>;
   ownedRelicIds: string[];
   equippedRelicIds: string[];
+  relicLevels: Record<string, number>;
   unlockedMilestoneIds: string[];
   blackHoleCount: number;
   endlessSectorLevel: number;
@@ -128,6 +129,16 @@ export interface SaveState {
   runTelemetry: RunTelemetry;
   settings: GameSettings;
   lastSavedAt: number;
+}
+
+export interface WeakpointIndicatorState {
+  active: boolean;
+  offscreen: boolean;
+  behindPlanet: boolean;
+  screenX: number; // 0..1 normalized viewport
+  screenY: number; // 0..1 normalized viewport
+  angleDeg: number;
+  chain: number;
 }
 
 export interface LiveBodyTelemetry {
@@ -141,6 +152,11 @@ export interface LiveBodyTelemetry {
   xrayCooldown: number;
   overdriveCharge: number; // 0..100
   swarmFrenzyRemaining: number; // seconds
+  creditsPerSec: number;
+  voxelsPerSec: number;
+  fleetCreditsPerSec: number;
+  pulsarSurgeActive: boolean;
+  weakpointIndicator: WeakpointIndicatorState | null;
 }
 
 export interface ToastMessage {
@@ -232,6 +248,7 @@ function createDefaultSave(): SaveState {
     cosmicPerks: {},
     ownedRelicIds: [],
     equippedRelicIds: [],
+    relicLevels: {},
     unlockedMilestoneIds: [],
     blackHoleCount: 0,
     endlessSectorLevel: 1,
@@ -269,6 +286,9 @@ export class GameStore {
   private lastMilestoneCheckMs = 0;
 
   private activeCustomBody: CelestialBodyDef | null = null;
+  private recentCreditSamples: { dt: number; credits: number; voxels: number }[] = [];
+  private pendingWindowCredits = 0;
+  private pendingWindowVoxels = 0;
 
   telemetry: LiveBodyTelemetry = {
     totalInitialVoxels: 1,
@@ -281,6 +301,11 @@ export class GameStore {
     xrayCooldown: 0,
     overdriveCharge: 0,
     swarmFrenzyRemaining: 0,
+    creditsPerSec: 0,
+    voxelsPerSec: 0,
+    fleetCreditsPerSec: 0,
+    pulsarSurgeActive: false,
+    weakpointIndicator: null,
   };
 
   perfTelemetry: PerfTelemetry = {
@@ -310,6 +335,7 @@ export class GameStore {
         cosmicPerks: this.state.cosmicPerks,
         singularityCount: this.state.singularityCount,
         ascensionCount: this.state.ascensionCount,
+        relicLevels: this.state.relicLevels,
       },
     );
     if (!initialSave) {
@@ -375,6 +401,7 @@ export class GameStore {
         masteredBodyIds: parsed.masteredBodyIds ?? [],
         ownedRelicIds: parsed.ownedRelicIds ?? [],
         equippedRelicIds: parsed.equippedRelicIds ?? [],
+        relicLevels: { ...(parsed.relicLevels ?? {}) },
         unlockedMilestoneIds: parsed.unlockedMilestoneIds ?? [],
         blackHoleCount: parsed.blackHoleCount ?? 0,
         endlessSectorLevel: parsed.endlessSectorLevel ?? 1,
@@ -492,6 +519,14 @@ export class GameStore {
   }
 
   // ===================== REFINERY & ALLOY SMELTING =====================
+  getAffordableAlloyCount(): number {
+    let count = 0;
+    for (const r of ALLOY_RECIPES) {
+      if (this.canSmeltAlloy(r.id)) count++;
+    }
+    return count;
+  }
+
   canSmeltAlloy(recipeId: string): boolean {
     const recipe = ALLOY_RECIPES.find((r) => r.id === recipeId);
     if (!recipe) return false;
@@ -522,6 +557,33 @@ export class GameStore {
   // ===================== MULTI-PLANET IDLE FLEET =====================
   getAssignedFleetCount(): number {
     return Object.values(this.state.fleetAssignments).reduce((s, n) => s + n, 0);
+  }
+
+  getFleetShipRateForBody(bodyId: string): number {
+    const b = getBodyById(bodyId);
+    const galaxyValMult = GALAXIES[b.galaxyIndex]?.valueMult ?? 1;
+    const powerFactor = Math.max(
+      0.15,
+      Math.min(2.5, (this.stats.droneDamage * 2.5) / Math.max(1, b.hardnessMultiplier)),
+    );
+    return (
+      b.valueMultiplier *
+      galaxyValMult *
+      this.stats.valueMultiplier *
+      this.stats.fleetOutputMultiplier *
+      powerFactor *
+      2.2
+    );
+  }
+
+  getTotalFleetCreditsPerSec(): number {
+    let total = 0;
+    for (const [bodyId, ships] of Object.entries(this.state.fleetAssignments)) {
+      if (ships > 0) {
+        total += ships * this.getFleetShipRateForBody(bodyId);
+      }
+    }
+    return total;
   }
 
   assignFleetShip(bodyId: string, delta: number): boolean {
@@ -604,8 +666,42 @@ export class GameStore {
         this.state.credits += gained;
         this.state.totalCreditsEarned += gained;
         this.state.runTelemetry.creditsBySource.fleet += gained;
+        this.pendingWindowCredits += gained;
         dirty = true;
       }
+    }
+
+    // Update rolling 5-second Credits/sec, Voxels/sec & Fleet Credits/sec telemetry
+    this.recentCreditSamples.push({
+      dt: Math.max(0.1, dtSec),
+      credits: this.pendingWindowCredits,
+      voxels: this.pendingWindowVoxels,
+    });
+    this.pendingWindowCredits = 0;
+    this.pendingWindowVoxels = 0;
+    let totalDt = 0;
+    let totalCred = 0;
+    let totalVox = 0;
+    while (this.recentCreditSamples.length > 5) {
+      this.recentCreditSamples.shift();
+    }
+    for (const sample of this.recentCreditSamples) {
+      totalDt += sample.dt;
+      totalCred += sample.credits;
+      totalVox += sample.voxels;
+    }
+    const nextCps = totalDt > 0 ? totalCred / totalDt : 0;
+    const nextVps = totalDt > 0 ? totalVox / totalDt : 0;
+    const nextFleetCps = this.getTotalFleetCreditsPerSec();
+    if (
+      Math.abs(nextCps - this.telemetry.creditsPerSec) >= 0.5 ||
+      Math.abs(nextVps - this.telemetry.voxelsPerSec) >= 0.5 ||
+      Math.abs(nextFleetCps - this.telemetry.fleetCreditsPerSec) >= 0.5
+    ) {
+      this.telemetry.creditsPerSec = nextCps;
+      this.telemetry.voxelsPerSec = nextVps;
+      this.telemetry.fleetCreditsPerSec = nextFleetCps;
+      dirty = true;
     }
 
     // 2. Automation: Auto-Smelt (unlocked via Supernova)
@@ -704,6 +800,7 @@ export class GameStore {
       discoveredMaterials: { ...this.state.discoveredMaterials },
       ownedRelicIds: [...this.state.ownedRelicIds],
       equippedRelicIds: [...this.state.equippedRelicIds],
+      relicLevels: { ...this.state.relicLevels },
       unlockedMilestoneIds: [...this.state.unlockedMilestoneIds],
       blackHoleCount: this.state.blackHoleCount,
       endlessSectorLevel: this.state.endlessSectorLevel,
@@ -753,6 +850,7 @@ export class GameStore {
       discoveredMaterials: { ...this.state.discoveredMaterials },
       ownedRelicIds: [...this.state.ownedRelicIds],
       equippedRelicIds: [...this.state.equippedRelicIds],
+      relicLevels: { ...this.state.relicLevels },
       unlockedMilestoneIds: [...this.state.unlockedMilestoneIds],
       blackHoleCount: this.state.blackHoleCount,
       endlessSectorLevel: this.state.endlessSectorLevel,
@@ -841,24 +939,55 @@ export class GameStore {
     return true;
   }
 
+  getRelicLevel(relicId: string): number {
+    if (!this.state.ownedRelicIds.includes(relicId)) return 0;
+    return Math.max(1, Math.min(MAX_RELIC_LEVEL, this.state.relicLevels[relicId] ?? 1));
+  }
+
   grantRelicDrop(bodyTier: number): void {
     const drop = rollRelicDrop(bodyTier, this.state.ownedRelicIds);
-    if (!this.state.ownedRelicIds.includes(drop.id)) {
-      this.state.ownedRelicIds = [...this.state.ownedRelicIds, drop.id];
-      this.pushToast(
-        `RELIC MODULE FOUND — ${drop.name.toUpperCase()}`,
-        `${drop.rarity.toUpperCase()} • ${drop.effectText}`,
-        drop.rarity === 'mythic'
+    const accent =
+      drop.rarity === 'cosmic'
+        ? '#38f9b5'
+        : drop.rarity === 'mythic'
           ? '#fde047'
           : drop.rarity === 'epic'
             ? '#c084fc'
             : drop.rarity === 'rare'
               ? '#38bdf8'
-              : '#cbd5e1',
+              : '#cbd5e1';
+
+    if (!this.state.ownedRelicIds.includes(drop.id)) {
+      this.state.ownedRelicIds = [...this.state.ownedRelicIds, drop.id];
+      this.state.relicLevels = { ...this.state.relicLevels, [drop.id]: 1 };
+      this.pushToast(
+        `RELIC MODULE FOUND — ${drop.name.toUpperCase()}`,
+        `${drop.rarity.toUpperCase()} • ${drop.specialText ?? drop.effectText}`,
+        accent,
+        'important',
       );
     } else {
-      const salvage = Math.max(2, Math.round(bodyTier * 3));
-      this.state.coreShards += salvage;
+      const curLv = this.getRelicLevel(drop.id);
+      if (curLv < MAX_RELIC_LEVEL) {
+        const nextLv = curLv + 1;
+        this.state.relicLevels = { ...this.state.relicLevels, [drop.id]: nextLv };
+        const pct = Math.round((getRelicLevelMultiplier(nextLv) - 1) * 100);
+        this.recomputeStats();
+        this.pushToast(
+          `RELIC FUSED — ${drop.name.toUpperCase()} LV ${nextLv}!`,
+          `Duplicate fused! Relic stats amplified to +${pct}% bonus power.`,
+          accent,
+          'important',
+        );
+      } else {
+        const salvage = Math.max(5, Math.round(bodyTier * 6));
+        this.state.coreShards += salvage;
+        this.pushToast(
+          `MAX RELIC SALVAGE — ${drop.name.toUpperCase()}`,
+          `Already Lv ${MAX_RELIC_LEVEL} • Salvaged for +${salvage} Core Shards!`,
+          '#ff3d8b',
+        );
+      }
     }
   }
 
@@ -967,6 +1096,7 @@ export class GameStore {
     this.state.coreShards += shards;
     this.state.credits += credits;
     this.state.totalCreditsEarned += credits;
+    this.pendingWindowCredits += credits;
     this.state.runTelemetry.creditsBySource.meteors += credits;
     this.state.runTelemetry.meteorsIntercepted += 1;
     this.pushToast(
@@ -1066,6 +1196,7 @@ export class GameStore {
     if (rounded <= 0) return 0;
     this.state.credits += rounded;
     this.state.totalCreditsEarned += rounded;
+    this.pendingWindowCredits += rounded;
     this.state.runTelemetry.creditsBySource[source] =
       (this.state.runTelemetry.creditsBySource[source] ?? 0) + rounded;
     this.checkMilestones();
@@ -1114,6 +1245,8 @@ export class GameStore {
     this.state.credits += rounded;
     this.state.totalCreditsEarned += rounded;
     this.state.totalVoxelsMined += materials.length;
+    this.pendingWindowCredits += rounded;
+    this.pendingWindowVoxels += materials.length;
 
     const cSrc: CreditSource = creditSource ?? (isManual ? 'manualBeam' : 'drones');
     const vSrc: VoxelBreakSource = voxelSource ?? (isManual ? 'manualBeam' : 'drones');
@@ -1376,6 +1509,7 @@ export class GameStore {
       completedResearch: [...this.state.completedResearch],
       ownedRelicIds: [...this.state.ownedRelicIds],
       equippedRelicIds: [...this.state.equippedRelicIds],
+      relicLevels: { ...this.state.relicLevels },
       unlockedMilestoneIds: [...this.state.unlockedMilestoneIds],
       blackHoleCount: this.state.blackHoleCount,
       endlessSectorLevel: this.state.endlessSectorLevel,
@@ -1443,6 +1577,7 @@ export class GameStore {
         cosmicPerks: this.state.cosmicPerks,
         singularityCount: this.state.singularityCount,
         ascensionCount: this.state.ascensionCount,
+        relicLevels: this.state.relicLevels,
       },
     );
   }

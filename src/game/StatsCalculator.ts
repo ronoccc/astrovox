@@ -1,7 +1,7 @@
 import { CELESTIAL_BODIES } from './CelestialBodies';
 import { MILESTONE_MAP } from './Milestones';
 import { ALLOY_RECIPES } from './ProgressionSystems';
-import { RELIC_MAP } from './RelicSystem';
+import { getRelicLevelMultiplier, RELIC_MAP } from './RelicSystem';
 
 export interface EffectiveStats {
   beamDamage: number;
@@ -53,6 +53,14 @@ export interface EffectiveStats {
   maxFleetShips: number;
   fleetOutputMultiplier: number;
   singularityYieldMultiplier: number;
+
+  // Build-Defining Relic Mechanical Perks
+  droneWeakpointHunter: boolean;
+  volatileChanceBonus: number;
+  volatileRadiusMult: number;
+  weakpointCoreLance: boolean;
+  overdriveRefundPct: number;
+  cleanupSweepThreshold: number;
 }
 
 export interface ExtendedStatInputs {
@@ -61,6 +69,7 @@ export interface ExtendedStatInputs {
   cosmicPerks?: Record<string, number>;
   singularityCount?: number;
   ascensionCount?: number;
+  relicLevels?: Record<string, number>;
 }
 
 export function computeEffectiveStats(
@@ -110,7 +119,7 @@ export function computeEffectiveStats(
     }
   }
 
-  // Aggregate equipped Relic Module bonuses
+  // Aggregate equipped Relic Module bonuses (scaled by Fusion Level + mechanical perks)
   let relBeamMult = 0;
   let relRadiusAdd = 0;
   let relCritAdd = 0;
@@ -121,19 +130,40 @@ export function computeEffectiveStats(
   let relOverdrive = 0;
   let relPrisma = 0;
   let relEcho = 0;
+  let droneWeakpointHunter = false;
+  let volatileChanceBonus = 0;
+  let volatileRadiusMult = 1.0;
+  let weakpointCoreLance = false;
+  let overdriveRefundPct = 0;
+  let cleanupSweepThreshold = 0.05;
+
   for (const rid of equippedRelicIds) {
     const r = RELIC_MAP[rid];
     if (!r) continue;
-    relBeamMult += r.bonus.beamDamageMult ?? 0;
-    relRadiusAdd += r.bonus.miningRadiusAdd ?? 0;
-    relCritAdd += r.bonus.critMultAdd ?? 0;
-    relDroneDmg += r.bonus.droneDamageMult ?? 0;
-    relDroneSpd += r.bonus.droneSpeedMult ?? 0;
-    relValMult += r.bonus.valueMult ?? 0;
-    relCoreDmg += r.bonus.coreDamageMult ?? 0;
-    relOverdrive += r.bonus.overdriveGainMult ?? 0;
-    relPrisma += r.bonus.prismaticAdd ?? 0;
-    relEcho += r.bonus.echoChanceAdd ?? 0;
+    const lvMult = getRelicLevelMultiplier(ext.relicLevels?.[rid] ?? 1);
+    relBeamMult += (r.bonus.beamDamageMult ?? 0) * lvMult;
+    relRadiusAdd += (r.bonus.miningRadiusAdd ?? 0) * lvMult;
+    relCritAdd += (r.bonus.critMultAdd ?? 0) * lvMult;
+    relDroneDmg += (r.bonus.droneDamageMult ?? 0) * lvMult;
+    relDroneSpd += (r.bonus.droneSpeedMult ?? 0) * lvMult;
+    relValMult += (r.bonus.valueMult ?? 0) * lvMult;
+    relCoreDmg += (r.bonus.coreDamageMult ?? 0) * lvMult;
+    relOverdrive += (r.bonus.overdriveGainMult ?? 0) * lvMult;
+    relPrisma += Math.round((r.bonus.prismaticAdd ?? 0) * (1 + (lvMult - 1) * 0.5));
+    relEcho += (r.bonus.echoChanceAdd ?? 0) * lvMult;
+
+    if (r.special === 'drone_weakpoint_hunter') droneWeakpointHunter = true;
+    if (r.special === 'volatile_boost') {
+      volatileChanceBonus = Math.min(0.32, volatileChanceBonus + 0.16);
+      volatileRadiusMult = Math.max(volatileRadiusMult, 1.4);
+    }
+    if (r.special === 'weakpoint_core_lance') weakpointCoreLance = true;
+    if (r.special === 'overdrive_refund') {
+      overdriveRefundPct = Math.min(0.3, overdriveRefundPct + 0.15);
+    }
+    if (r.special === 'cleanup_magnet') {
+      cleanupSweepThreshold = Math.max(cleanupSweepThreshold, 0.08);
+    }
   }
 
   const genesis = lv('genesis');
@@ -321,5 +351,11 @@ export function computeEffectiveStats(
     maxFleetShips,
     fleetOutputMultiplier,
     singularityYieldMultiplier,
+    droneWeakpointHunter,
+    volatileChanceBonus,
+    volatileRadiusMult,
+    weakpointCoreLance,
+    overdriveRefundPct,
+    cleanupSweepThreshold,
   };
 }

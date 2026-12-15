@@ -1,5 +1,19 @@
 export type RelicRarity = 'common' | 'rare' | 'epic' | 'mythic' | 'cosmic';
 
+export type RelicSpecialId =
+  | 'drone_weakpoint_hunter'
+  | 'volatile_boost'
+  | 'weakpoint_core_lance'
+  | 'overdrive_refund'
+  | 'cleanup_magnet';
+
+export const MAX_RELIC_LEVEL = 5;
+
+export function getRelicLevelMultiplier(level: number): number {
+  const clamped = Math.max(1, Math.min(MAX_RELIC_LEVEL, Math.floor(level)));
+  return 1 + (clamped - 1) * 0.25;
+}
+
 export interface RelicBonus {
   beamDamageMult?: number;
   miningRadiusAdd?: number;
@@ -20,6 +34,8 @@ export interface RelicModuleDef {
   icon: string;
   description: string;
   effectText: string;
+  special?: RelicSpecialId;
+  specialText?: string;
   bonus: RelicBonus;
 }
 
@@ -58,6 +74,8 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     icon: '❖',
     description: 'Synchronizes orbital drone targeting matrices.',
     effectText: '+12% Drone Speed & +12% Drone Damage',
+    special: 'drone_weakpoint_hunter',
+    specialText: 'Drones can detonate Tectonic Weakpoints',
     bonus: { droneSpeedMult: 0.12, droneDamageMult: 0.12 },
   },
   {
@@ -96,6 +114,8 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     icon: '✸',
     description: 'Stores kinetic energy from clicks to split beams on crit.',
     effectText: '+0.75x Crit Multiplier & +1 Prismatic Ricochet',
+    special: 'weakpoint_core_lance',
+    specialText: 'Weakpoint hits fire a bonus core-piercing lance',
     bonus: { critMultAdd: 0.75, prismaticAdd: 1 },
   },
   {
@@ -105,6 +125,8 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     icon: '🔋',
     description: 'Accelerates Super-Weapon Overdrive charging.',
     effectText: '+32% Overdrive Charge Speed & +15% Beam Damage',
+    special: 'overdrive_refund',
+    specialText: 'Super-Weapons refund 15% Overdrive charge',
     bonus: { overdriveGainMult: 0.32, beamDamageMult: 0.15 },
   },
   {
@@ -123,6 +145,8 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     icon: '🧭',
     description: 'Guides ore collectors straight to high-purity mineral seams.',
     effectText: '+26% Ore Value & +12% Core Damage',
+    special: 'cleanup_magnet',
+    specialText: 'Expands Strip-Mine Sweep threshold to 8%',
     bonus: { valueMult: 0.26, coreDamageMult: 0.12 },
   },
 
@@ -170,6 +194,8 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     icon: '🌋',
     description: 'Amplifies planetary core cracking and Overdrive buildup.',
     effectText: '+55% Core Damage & +35% Overdrive Charge',
+    special: 'volatile_boost',
+    specialText: '+16% Volatile Pocket chance & +40% blast radius',
     bonus: { coreDamageMult: 0.55, overdriveGainMult: 0.35 },
   },
 
@@ -181,6 +207,8 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     icon: '☀',
     description: 'Radiant relic forged inside a collapsed crimson dwarf.',
     effectText: '+50% Beam & Drone Damage, +42% Ore Value, +1 Prismatic Ricochet',
+    special: 'volatile_boost',
+    specialText: '+16% Volatile Pocket chance & +40% blast radius',
     bonus: { beamDamageMult: 0.5, droneDamageMult: 0.5, valueMult: 0.42, prismaticAdd: 1 },
   },
   {
@@ -190,6 +218,8 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     icon: '✦',
     description: 'A perfect 1×1×1 primordial cube older than the galaxy itself.',
     effectText: '+0.8 Voxel Radius, +65% Core Damage, +12% Echo, +35% Overdrive',
+    special: 'cleanup_magnet',
+    specialText: 'Expands Strip-Mine Sweep threshold to 8%',
     bonus: { miningRadiusAdd: 0.8, coreDamageMult: 0.65, echoChanceAdd: 0.12, overdriveGainMult: 0.35 },
   },
   {
@@ -208,6 +238,8 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     icon: '◈',
     description: 'Reflects strikes across parallel dark-matter strata.',
     effectText: '+2 Prismatic Ricochets, +14% Temporal Echo & +1.6x Crit Multiplier',
+    special: 'weakpoint_core_lance',
+    specialText: 'Weakpoint hits fire a bonus core-piercing lance',
     bonus: { prismaticAdd: 2, echoChanceAdd: 0.14, critMultAdd: 1.6 },
   },
 
@@ -219,6 +251,8 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     icon: '⚛',
     description: 'Warps local spacetime into an unstoppable excavation aperture.',
     effectText: '+1.2 Voxel Radius, +85% Beam Damage & +75% Ore Value',
+    special: 'overdrive_refund',
+    specialText: 'Super-Weapons refund 15% Overdrive charge',
     bonus: { miningRadiusAdd: 1.2, beamDamageMult: 0.85, valueMult: 0.75 },
   },
   {
@@ -228,6 +262,8 @@ export const RELIC_MODULES: RelicModuleDef[] = [
     icon: '👑',
     description: 'Quantum hive-mind orchestrating every orbital vessel in unison.',
     effectText: '+90% Drone Damage, +60% Drone Speed & +18% Temporal Echo',
+    special: 'drone_weakpoint_hunter',
+    specialText: 'Drones can detonate Tectonic Weakpoints',
     bonus: { droneDamageMult: 0.9, droneSpeedMult: 0.6, echoChanceAdd: 0.18 },
   },
   {

@@ -18,6 +18,44 @@ export type BodyBiomeOverlay =
   | 'cryo_glacier'
   | 'gilded_alloy';
 
+export type AnomalyMechanicId =
+  | 'cryo_shatter'
+  | 'pulsar_surge'
+  | 'armored_hull'
+  | 'void_echo'
+  | 'singularity_flux';
+
+export const ANOMALY_MECHANIC_META: Record<
+  AnomalyMechanicId,
+  { label: string; color: string; description: string }
+> = {
+  cryo_shatter: {
+    label: 'Cryo Shatter',
+    color: '#2dd4bf',
+    description: 'Brittle ice crust: Click Crit Bursts deal +35% wider shatter radius.',
+  },
+  pulsar_surge: {
+    label: 'Pulsar Surge',
+    color: '#c084fc',
+    description: 'Periodic 4s magnetic surges spawn Weakpoints 2× faster with 2× Overdrive.',
+  },
+  armored_hull: {
+    label: 'Armored Hull',
+    color: '#fb923c',
+    description: 'Dyson plating resists steady beam ticks (65% dmg), but Crits & Weakpoints deal 2.2× dmg.',
+  },
+  void_echo: {
+    label: 'Void Echo',
+    color: '#a855f7',
+    description: 'Unstable void strata: Weakpoints & Volatile blasts detonate a bonus echo shockwave.',
+  },
+  singularity_flux: {
+    label: 'Singularity Flux',
+    color: '#fde047',
+    description: 'Apex Anomaly: Combines Armored Hull (2.2× Crits/Weakpoints) & Pulsar Surges.',
+  },
+};
+
 export interface CelestialBodyDef {
   id: string;
   tier: number;
@@ -53,6 +91,7 @@ export interface CelestialBodyDef {
   hasCometTail?: boolean;
   hasPolarJets?: boolean;
   isAnomaly?: boolean;
+  anomalyMechanic?: AnomalyMechanicId;
   seed: number;
   /** Multiplier applied to voxel HP on this body */
   hardnessMultiplier: number;
@@ -153,9 +192,10 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     coreRadius: 2.9,
     hasCometTail: true,
     isAnomaly: true,
+    anomalyMechanic: 'cryo_shatter',
     seed: 314159,
-    hardnessMultiplier: 0.75,
-    valueMultiplier: 0.48,
+    hardnessMultiplier: 8.5,
+    valueMultiplier: 9.0,
     coreShardReward: 9,
     starlightReward: 2,
     masteryBonus: 0.45,
@@ -297,9 +337,10 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     coreRadius: 6.6,
     hasPolarJets: true,
     isAnomaly: true,
+    anomalyMechanic: 'pulsar_surge',
     seed: 609811,
-    hardnessMultiplier: 35,
-    valueMultiplier: 75,
+    hardnessMultiplier: 195,
+    valueMultiplier: 280,
     coreShardReward: 85,
     starlightReward: 36,
     masteryBonus: 1.05,
@@ -383,6 +424,7 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     coreRadius: 10.6,
     hasPolarJets: true,
     isAnomaly: true,
+    anomalyMechanic: 'pulsar_surge',
     seed: 1092837,
     hardnessMultiplier: 920,
     valueMultiplier: 2800,
@@ -413,6 +455,7 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     radius: 74.5,
     coreRadius: 11.8,
     isAnomaly: true,
+    anomalyMechanic: 'armored_hull',
     seed: 1219483,
     hardnessMultiplier: 1550,
     valueMultiplier: 5200,
@@ -471,6 +514,7 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     radius: 90.5,
     coreRadius: 14.0,
     isAnomaly: true,
+    anomalyMechanic: 'void_echo',
     seed: 4449123,
     hardnessMultiplier: 4600,
     valueMultiplier: 22000,
@@ -503,6 +547,7 @@ export const CELESTIAL_BODIES: CelestialBodyDef[] = [
     ringInnerRadius: 108,
     ringOuterRadius: 118,
     isAnomaly: true,
+    anomalyMechanic: 'singularity_flux',
     seed: 9999991,
     hardnessMultiplier: 8500,
     valueMultiplier: 48000,

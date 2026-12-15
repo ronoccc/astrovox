@@ -7,6 +7,7 @@ import { ConstellationTree } from './ConstellationTree';
 import { ForgeModal } from './ForgeModal';
 import { HudModalKind, HudOverlay } from './HudOverlay';
 import { PrestigeModal } from './PrestigeModal';
+import { RefineryModal } from './RefineryModal';
 import { RelicsModal } from './RelicsModal';
 import { SettingsModal } from './SettingsModal';
 import { StarmapModal } from './StarmapModal';
@@ -154,6 +155,7 @@ export const App: React.FC = () => {
         onToggleFullscreen={handleToggleFullscreen}
         onTriggerXRay={() => sceneRef.current?.triggerXRayPulse()}
         onTriggerSuperWeapon={(k) => sceneRef.current?.triggerSuperWeapon(k)}
+        onTriggerCleanupSweep={() => sceneRef.current?.triggerCleanupSweep()}
         onTriggerBlackHole={() => sceneRef.current?.triggerBlackHoleCollapse()}
         onOpenModal={(m) => setActiveModal(m)}
       />
@@ -179,6 +181,9 @@ export const App: React.FC = () => {
       )}
       {activeModal === 'relics' && (
         <RelicsModal store={store} onClose={() => setActiveModal(null)} />
+      )}
+      {activeModal === 'refinery' && (
+        <RefineryModal store={store} onClose={() => setActiveModal(null)} />
       )}
       {activeModal === 'codex' && (
         <CodexModal store={store} onClose={() => setActiveModal(null)} />
