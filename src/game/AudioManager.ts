@@ -13,7 +13,7 @@ import { MaterialId, VoxelShaderGroup } from '../engine/VoxelConstants';
  * - Celestial Core: rich climbing harmonic triad swell
  */
 // 10-note ascending D Major Pentatonic run (2 full octaves: D4 -> B5)
-// Every material climbs this same rising staircase in its own register & timbre!
+// Used for escalating weakpoint chains & special moments
 const ASCENDING_PENTATONIC_HZ = [
   293.66, // D4
   329.63, // E4
@@ -26,7 +26,27 @@ const ASCENDING_PENTATONIC_HZ = [
   880.0,  // A5
   987.77, // B5
 ];
+// Warmer 6-note mid-register pentatonic wave (D4 -> D5) for continuous block breaking
+const WARM_PENTATONIC_HZ = [
+  293.66, // D4
+  329.63, // E4
+  369.99, // F#4
+  440.0,  // A4
+  493.88, // B4
+  587.33, // D5
+];
 const CRYSTAL_SCALE_HZ = ASCENDING_PENTATONIC_HZ;
+
+export interface VoxelPopOptions {
+  /** True when triggered by the sustained hold-drag mining beam loop */
+  isContinuous?: boolean;
+  /** True when triggered by an active click/tap crit strike */
+  isCrit?: boolean;
+  /** Number of voxels broken in this strike */
+  brokenCount?: number;
+  /** Dominant non-rare material group in an AoE strike, used between rare shimmer accents */
+  baseGroup?: VoxelShaderGroup;
+}
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -39,7 +59,10 @@ export class AudioManager {
   private muted = false;
   private volume = 0.4;
   private comboStep = 0;
+  private comboDir: 1 | -1 = 1;
   private lastPopTime = 0;
+  private lastMelodicTime = 0;
+  private lastRareChimeTime = 0;
 
   private ensureContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
@@ -92,8 +115,15 @@ export class AudioManager {
     }
     convolver.buffer = ir;
 
+    // Gentle low-pass before reverb so stacked hits stay warm and velvety, never metallic
+    const wetFilter = ctx.createBiquadFilter();
+    wetFilter.type = 'lowpass';
+    wetFilter.frequency.value = 2600;
+    wetFilter.Q.value = 0.7;
+
     this.dryBus.connect(compressor);
-    this.wetBus.connect(convolver);
+    this.wetBus.connect(wetFilter);
+    wetFilter.connect(convolver);
     convolver.connect(compressor);
     compressor.connect(this.masterGain);
     this.masterGain.connect(ctx.destination);
@@ -110,7 +140,7 @@ export class AudioManager {
       b0 = 0.997 * b0 + white * 0.029;
       b1 = 0.985 * b1 + white * 0.032;
       b2 = 0.95 * b2 + white * 0.048;
-      nd[i] = (b0 + b1 + b2 + white * 0.18) * 1.6;
+      nd[i] = (b0 + b1 + b2 + white * 0.18) * 1.15;
     }
   }
 
@@ -209,104 +239,255 @@ export class AudioManager {
     osc.stop(startTime + duration + 0.02);
   }
 
+  /** Clamp high bell partials below a comfortable ceiling so rapid chimes never turn shrill */
+  private capPartial(root: number, ratio: number, maxHz = 2100): number {
+    const candidate = root * ratio;
+    if (candidate <= maxHz) return candidate;
+    if (root * 2.0 <= maxHz) return root * 2.0;
+    return root * 1.498;
+  }
+
   /**
    * Material-aware harmonic voxel shatter:
-   * Every material plays a distinct register & timbre inside D-Major Pentatonic
-   * so breaking through stone into ore, crystal, gem, or core sings harmonically.
+   * - Single clicks / first hits after a pause play a crisp, full tactile pop + chime.
+   * - Sustained fast hold-mining separates into a soft low-passed granular pebble rhythm (~92ms)
+   *   and a clean mid-register pendulum arpeggiator groove (~165ms) with throttled rare accents
+   *   so high tick rates stay warm and musical instead of grating.
    */
   playVoxelPop(
     isRare = false,
     isCore = false,
     shaderGroup: VoxelShaderGroup = 'stone',
     _materialId?: MaterialId,
+    options?: VoxelPopOptions,
   ): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.dryBus || !this.wetBus) return;
     const now = ctx.currentTime;
-    if (now - this.lastPopTime < 0.042) return;
 
-    if (now - this.lastPopTime > 0.72) {
-      this.comboStep = 0;
-    } else if (this.comboStep < ASCENDING_PENTATONIC_HZ.length - 1) {
-      this.comboStep++;
-    } else {
-      // Gently shimmer between the top 3 radiant notes instead of abruptly dropping back to bottom
-      this.comboStep = ASCENDING_PENTATONIC_HZ.length - 3 + Math.floor(Math.random() * 3);
-    }
+    const isContinuous = Boolean(options?.isContinuous);
+    const isCrit = Boolean(options?.isCrit);
+    const sinceLastPop = now - this.lastPopTime;
+    const isRapidContinuous = isContinuous && sinceLastPop < 0.28;
+
+    // 1. Tactile rhythm gate: immediate on fresh clicks/breaks, capped below roughness zone (~10.8 Hz) when holding
+    const minPopInterval = isRapidContinuous ? 0.092 : 0.055;
+    if (sinceLastPop < minPopInterval) return;
     this.lastPopTime = now;
 
-    const baseNote = ASCENDING_PENTATONIC_HZ[this.comboStep];
+    // 2. Tactile debris transient & low sub-tap
+    if (isRapidContinuous) {
+      // Soft low-passed granular pebble texture (dry-only so 1.9s reverb never turns muddy)
+      const granCutoff =
+        shaderGroup === 'crystal' || shaderGroup === 'gem'
+          ? 1150
+          : shaderGroup === 'metal'
+            ? 900
+            : shaderGroup === 'magma'
+              ? 460
+              : 540 + Math.random() * 140;
+      this.playFilteredNoise(
+        ctx,
+        now,
+        0.048,
+        'lowpass',
+        granCutoff,
+        granCutoff * 0.45,
+        0.9,
+        isCore ? 0.09 : 0.055,
+        false,
+      );
 
-    // 1. Tactile debris crunch transient (grounds every hit physically)
-    const crunchFreq =
-      shaderGroup === 'metal'
-        ? 1950
-        : shaderGroup === 'crystal' || shaderGroup === 'gem'
-          ? 2850
-          : shaderGroup === 'magma'
-            ? 640
-            : 820 + Math.random() * 280;
-    this.playFilteredNoise(
-      ctx,
-      now,
-      0.062,
-      'bandpass',
-      crunchFreq,
-      crunchFreq * 0.45,
-      1.6,
-      isCore ? 0.22 : 0.14,
-      true,
-    );
-
-    // 2. Soft low mineral thud (climbs subtly with combo step)
-    const thud = ctx.createOscillator();
-    const thudGain = ctx.createGain();
-    thud.type = 'sine';
-    const chainPitch = 1 + this.comboStep * 0.032;
-    const thudBase = (isCore ? 110 : 118 + Math.random() * 16) * chainPitch;
-    thud.frequency.setValueAtTime(thudBase, now);
-    thud.frequency.exponentialRampToValueAtTime(46, now + 0.072);
-    thudGain.gain.setValueAtTime(isCore ? 0.2 : 0.1, now);
-    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.082);
-    thud.connect(thudGain);
-    thudGain.connect(this.dryBus);
-    thud.start(now);
-    thud.stop(now + 0.09);
-
-    // 3. Material-specific musical voice — all climbing the same 2-octave rising run!
-    if (isCore) {
-      // Celestial Core: rich climbing harmonic triad swell
-      this.playTone(ctx, now, baseNote, 0.42, 0.11, 'sine', true, 0.008);
-      this.playTone(ctx, now + 0.02, baseNote * 1.498, 0.38, 0.085, 'sine', true, 0.008);
-      this.playTone(ctx, now + 0.04, baseNote * 2.0, 0.34, 0.065, 'sine', true, 0.008);
-    } else if (shaderGroup === 'gem') {
-      // Gems & Ancient Relics: sparkling rising two-note grace arpeggio (upper octave)
-      const root = baseNote * 1.5;
-      this.playTone(ctx, now, root, 0.32, 0.085, 'sine', true);
-      this.playTone(ctx, now, root * 2.756, 0.15, 0.032, 'sine', true);
-      this.playTone(ctx, now + 0.042, root * 1.498, 0.34, 0.072, 'sine', true);
-    } else if (shaderGroup === 'crystal') {
-      // Crystals & Cryo-Ice: shimmering rising quartz bell chime
-      const root = baseNote * 1.5;
-      this.playTone(ctx, now, root, 0.34, 0.082, 'sine', true);
-      this.playTone(ctx, now, root * 2.756, 0.18, 0.04, 'sine', true);
-    } else if (shaderGroup === 'oreRock' || isRare) {
-      // Ore-in-Rock (Titanium, Gold, Diamond): warm rising kalimba/vibraphone pluck
-      this.playTone(ctx, now, baseNote, 0.26, 0.095, 'triangle', true);
-      this.playTone(ctx, now, baseNote * 2.0, 0.16, 0.042, 'sine', true);
-    } else if (shaderGroup === 'metal') {
-      // Metal / Dyson Alloy: crisp rising metallic bell clink (1.0 + 2.41 steel overtone)
-      this.playTone(ctx, now, baseNote, 0.16, 0.075, 'triangle', true, 0.003);
-      this.playTone(ctx, now, baseNote * 2.41, 0.11, 0.036, 'sine', true, 0.003);
-    } else if (shaderGroup === 'magma') {
-      // Magma / Ember Iron / Solar Plasma: warm rising low-mid fifth hum
-      const root = baseNote * 0.5;
-      this.playTone(ctx, now, root, 0.2, 0.085, 'triangle', true, 0.008);
-      this.playTone(ctx, now, root * 1.498, 0.16, 0.045, 'sine', true, 0.01);
+      // Gentle woody sub-tap to keep tactile feedback grounded between melodic notes
+      const tap = ctx.createOscillator();
+      const tapGain = ctx.createGain();
+      tap.type = 'sine';
+      const tapBase = 96 + Math.random() * 18;
+      tap.frequency.setValueAtTime(tapBase, now);
+      tap.frequency.exponentialRampToValueAtTime(48, now + 0.048);
+      tapGain.gain.setValueAtTime(0.001, now);
+      tapGain.gain.linearRampToValueAtTime(isCore ? 0.095 : 0.052, now + 0.006);
+      tapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.054);
+      tap.connect(tapGain);
+      tapGain.connect(this.dryBus);
+      tap.start(now);
+      tap.stop(now + 0.06);
     } else {
-      // Stone / Regolith / Basalt: subtle rising muted low marimba tap
+      // Crisp, full physical transient for deliberate clicks, crits, or the first break after a pause
+      const crunchFreq =
+        shaderGroup === 'metal'
+          ? 1500
+          : shaderGroup === 'crystal' || shaderGroup === 'gem'
+            ? 1950
+            : shaderGroup === 'magma'
+              ? 620
+              : 780 + Math.random() * 220;
+      this.playFilteredNoise(
+        ctx,
+        now,
+        0.058,
+        'bandpass',
+        crunchFreq,
+        crunchFreq * 0.45,
+        1.4,
+        isCore ? 0.19 : 0.12,
+        true,
+      );
+
+      const thud = ctx.createOscillator();
+      const thudGain = ctx.createGain();
+      thud.type = 'sine';
+      const chainPitch = 1 + this.comboStep * 0.025;
+      const thudBase = (isCore ? 108 : 114 + Math.random() * 14) * chainPitch;
+      thud.frequency.setValueAtTime(thudBase, now);
+      thud.frequency.exponentialRampToValueAtTime(46, now + 0.072);
+      thudGain.gain.setValueAtTime(isCore ? 0.18 : 0.095, now);
+      thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      thud.connect(thudGain);
+      thudGain.connect(this.dryBus);
+      thud.start(now);
+      thud.stop(now + 0.088);
+    }
+
+    // 3. Melodic arpeggiator gate: stride musical chimes to a clean ~165ms groove during continuous mining
+    const sinceLastMelodic = now - this.lastMelodicTime;
+    const shouldPlayMelody =
+      !isRapidContinuous || isCore || isCrit || sinceLastMelodic >= 0.165;
+    if (!shouldPlayMelody) return;
+
+    // Smooth pendulum wave across warm mid-register D4 -> D5 instead of jittering at the top
+    if (sinceLastMelodic > 0.75) {
+      this.comboStep = 0;
+      this.comboDir = 1;
+    } else {
+      const nextStep = this.comboStep + this.comboDir;
+      if (nextStep >= WARM_PENTATONIC_HZ.length) {
+        this.comboDir = -1;
+        this.comboStep = WARM_PENTATONIC_HZ.length - 2;
+      } else if (nextStep < 0) {
+        this.comboDir = 1;
+        this.comboStep = 1;
+      } else {
+        this.comboStep = nextStep;
+      }
+    }
+    this.lastMelodicTime = now;
+
+    const baseNote = WARM_PENTATONIC_HZ[this.comboStep];
+
+    // Throttle bright rare-material accents during continuous AoE digging so stone veins stay warm
+    const isBrightGroup =
+      shaderGroup === 'gem' || shaderGroup === 'crystal' || shaderGroup === 'oreRock' || isRare;
+    let activeGroup: VoxelShaderGroup = shaderGroup;
+    let allowRareAccent = isBrightGroup;
+    if (isRapidContinuous && isBrightGroup && !isCore && !isCrit) {
+      if (now - this.lastRareChimeTime < 0.26) {
+        activeGroup = options?.baseGroup ?? 'stone';
+        allowRareAccent = false;
+      } else {
+        this.lastRareChimeTime = now;
+      }
+    } else if (isBrightGroup) {
+      this.lastRareChimeTime = now;
+    }
+
+    const attack = isRapidContinuous ? 0.011 : 0.005;
+    const durScale = isRapidContinuous ? 0.62 : 1.0;
+    const gainScale = isRapidContinuous ? 0.78 : 1.0;
+
+    // 4. Material-specific musical voice in a warm, fatigue-free register
+    if (isCore) {
+      // Celestial Core: rich harmonic triad swell
+      this.playTone(ctx, now, baseNote, 0.36 * durScale, 0.1 * gainScale, 'sine', true, 0.01);
+      this.playTone(ctx, now + 0.022, baseNote * 1.498, 0.32 * durScale, 0.075 * gainScale, 'sine', true, 0.01);
+      this.playTone(
+        ctx,
+        now + 0.044,
+        this.capPartial(baseNote, 2.0, 1800),
+        0.28 * durScale,
+        0.052 * gainScale,
+        'sine',
+        true,
+        0.01,
+      );
+    } else if (activeGroup === 'gem') {
+      // Gems & Ancient Relics: warm sparkling grace arpeggio (gentle octave, capped overtone)
+      const root = isRapidContinuous ? baseNote : baseNote * 1.25;
+      this.playTone(ctx, now, root, 0.26 * durScale, 0.075 * gainScale, 'sine', true, attack);
+      if (!isRapidContinuous || isCrit) {
+        this.playTone(
+          ctx,
+          now,
+          this.capPartial(root, 2.756, 2000),
+          0.12 * durScale,
+          0.022 * gainScale,
+          'sine',
+          false,
+          attack,
+        );
+      }
+      this.playTone(
+        ctx,
+        now + 0.048,
+        root * 1.498,
+        0.28 * durScale,
+        0.062 * gainScale,
+        'sine',
+        true,
+        attack,
+      );
+    } else if (activeGroup === 'crystal') {
+      // Crystals & Cryo-Ice: glassy quartz chime kept in a smooth mid-upper register
+      const root = isRapidContinuous ? baseNote : baseNote * 1.25;
+      this.playTone(ctx, now, root, 0.28 * durScale, 0.074 * gainScale, 'sine', true, attack);
+      this.playTone(
+        ctx,
+        now,
+        this.capPartial(root, 2.756, 2050),
+        0.13 * durScale,
+        (isRapidContinuous ? 0.016 : 0.028) * gainScale,
+        'sine',
+        !isRapidContinuous,
+        attack,
+      );
+    } else if (activeGroup === 'oreRock' || allowRareAccent) {
+      // Ore-in-Rock (Titanium, Gold, Diamond): warm kalimba/vibraphone pluck
+      this.playTone(ctx, now, baseNote, 0.22 * durScale, 0.082 * gainScale, 'triangle', true, attack);
+      if (!isRapidContinuous) {
+        this.playTone(
+          ctx,
+          now,
+          this.capPartial(baseNote, 2.0, 1800),
+          0.13,
+          0.032,
+          'sine',
+          true,
+          attack,
+        );
+      }
+    } else if (activeGroup === 'metal') {
+      // Metal / Dyson Alloy: warm mid-register metallic tap with soft capped partial
+      const root = baseNote * 0.75;
+      this.playTone(ctx, now, root, 0.15 * durScale, 0.068 * gainScale, 'triangle', !isRapidContinuous, attack);
+      this.playTone(
+        ctx,
+        now,
+        this.capPartial(root, 2.41, 1750),
+        0.09 * durScale,
+        (isRapidContinuous ? 0.014 : 0.026) * gainScale,
+        'sine',
+        false,
+        attack,
+      );
+    } else if (activeGroup === 'magma') {
+      // Magma / Ember Iron / Solar Plasma: warm low-mid fifth hum
       const root = baseNote * 0.5;
-      this.playTone(ctx, now, root, 0.08, 0.06, 'sine', false, 0.003);
+      this.playTone(ctx, now, root, 0.19 * durScale, 0.078 * gainScale, 'triangle', !isRapidContinuous, 0.01);
+      this.playTone(ctx, now, root * 1.498, 0.15 * durScale, 0.038 * gainScale, 'sine', false, 0.012);
+    } else {
+      // Stone / Regolith / Basalt: warm woody marimba pulse (dry so rapid mining stays clean)
+      const root = baseNote * 0.5;
+      this.playTone(ctx, now, root, 0.095, 0.056 * gainScale, 'sine', false, isRapidContinuous ? 0.008 : 0.004);
     }
   }
 

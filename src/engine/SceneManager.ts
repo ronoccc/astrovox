@@ -1360,7 +1360,7 @@ export class SceneManager {
     return this.world.raycast(this.raycaster.ray.origin, this.raycaster.ray.direction, this.maxDistance * 2.5);
   }
 
-  private performManualStrike(hit: VoxelHit, isCrit: boolean): void {
+  private performManualStrike(hit: VoxelHit, isCrit: boolean, isContinuous = false): void {
     const stats = this.store.getStats();
     const body = this.store.getCurrentBody();
     const giantMult = body.tier >= 7 ? stats.giantDamageMultiplier : 1;
@@ -1445,7 +1445,8 @@ export class SceneManager {
         this.particles.spawnVoxelBurst(b.x, b.y, b.z, def.color, isCrit ? 4 : 2, isCrit ? 1.3 : 1);
       }
 
-      // Pick the highest-priority broken material so rare gems/crystals/ores always sing through stone AoE
+      // Pick the highest-priority broken material so rare gems/crystals/ores sing through stone AoE,
+      // while also tracking the dominant common base material for smooth continuous digging between accents
       const groupPriority: Record<string, number> = {
         stone: 0,
         metal: 1,
@@ -1456,6 +1457,7 @@ export class SceneManager {
       };
       let featuredMat = res.broken[0].material;
       let featuredScore = -1;
+      const baseCounts: Partial<Record<'stone' | 'metal' | 'magma', number>> = {};
       for (const b of res.broken) {
         const def = MATERIALS[b.material];
         const score = b.material === MaterialId.CoreMatter ? 10 : (groupPriority[def.shaderGroup] ?? 0);
@@ -1463,9 +1465,26 @@ export class SceneManager {
           featuredScore = score;
           featuredMat = b.material;
         }
+        if (def.shaderGroup === 'stone' || def.shaderGroup === 'metal' || def.shaderGroup === 'magma') {
+          baseCounts[def.shaderGroup] = (baseCounts[def.shaderGroup] ?? 0) + 1;
+        }
       }
       const primaryGroup = MATERIALS[featuredMat].shaderGroup;
-      audioManager.playVoxelPop(hasRare, res.hitCore, primaryGroup, featuredMat);
+      let baseGroup = primaryGroup;
+      let topBaseCount = 0;
+      for (const grp of ['stone', 'metal', 'magma'] as const) {
+        const c = baseCounts[grp] ?? 0;
+        if (c > topBaseCount) {
+          topBaseCount = c;
+          baseGroup = grp;
+        }
+      }
+      audioManager.playVoxelPop(hasRare, res.hitCore, primaryGroup, featuredMat, {
+        isContinuous,
+        isCrit,
+        brokenCount: res.broken.length,
+        baseGroup,
+      });
       this.mothership.triggerCollectorPulse();
 
       // Track proximity to core for Core Exposure Escalation lighting!
@@ -2157,7 +2176,7 @@ export class SceneManager {
         const freshHit = this.raycastFromPointer();
         if (!freshHit) break;
         this.currentHover = freshHit;
-        this.performManualStrike(freshHit, false);
+        this.performManualStrike(freshHit, false, true);
       }
     }
 
