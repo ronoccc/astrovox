@@ -1338,10 +1338,11 @@ export class GameStore {
 
   getPendingAstralEssence(): number {
     if (!this.canPrestige()) return 0;
+    const creditLog = Math.log10(Math.max(10, this.state.totalCreditsEarned / 1000));
     const raw =
-      Math.floor(Math.pow(this.state.totalCreditsEarned / 15000, 0.42)) +
-      this.state.crackedBodyIds.length * 2 +
-      Math.floor(this.state.starlight / 4);
+      Math.floor(Math.pow(creditLog, 2.15) * 1.4) +
+      this.state.crackedBodyIds.length * 3 +
+      Math.floor(Math.sqrt(Math.max(0, this.state.starlight)) * 2);
     return Math.max(1, Math.round(raw * this.stats.cosmicCurrencyMultiplier));
   }
 

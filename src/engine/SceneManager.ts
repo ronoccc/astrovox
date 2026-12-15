@@ -980,12 +980,12 @@ export class SceneManager {
     this.triggerHitStop(0.055, -1.6);
 
     if (kind === 'solar_lance') {
-      // Bore a focused plasma trench toward the core without overlapping-sphere damage stacking
+      // Bore a deep core-piercing plasma trench toward the core without overlapping-sphere damage stacking
       const dir = new THREE.Vector3().subVectors(hit.point, this.camera.position).normalize();
-      const pierceLen = Math.min(18, Math.ceil(body.diameter * 0.38));
-      const lanceRadius = Math.max(1.4, Math.min(4.2, stats.miningRadius * 0.95));
-      const lanceDmg = stats.beamDamage * 2.8 * giantMult;
-      const stepSize = Math.max(1.5, lanceRadius * 1.25);
+      const pierceLen = Math.min(36, Math.ceil(body.diameter * 0.55));
+      const lanceRadius = Math.max(1.6, Math.min(4.8, stats.miningRadius * 0.95));
+      const lanceDmg = stats.beamDamage * 5.2 * giantMult;
+      const stepSize = Math.max(1.8, lanceRadius * 1.25);
 
       let totalBroken = 0;
       let totalCred = 0;
@@ -1543,8 +1543,8 @@ export class SceneManager {
           const prevWp = this.weakpointPos.clone();
           this.weakpointChain++;
           this.store.recordWeakpointHit(this.weakpointChain);
-          const wpMult = 3.0 + Math.min(8, this.weakpointChain - 1) * 0.4;
-          const wpRadius = Math.max(1.8, radius + 1.15);
+          const wpMult = 4.5 + Math.min(10, this.weakpointChain - 1) * 0.75;
+          const wpRadius = Math.max(2.4, Math.min(8.5, radius + 1.8));
           const wpRes = this.world.excavate(
             Math.floor(prevWp.x),
             Math.floor(prevWp.y),
@@ -1572,9 +1572,13 @@ export class SceneManager {
               isCrit ? 'clickCrit' : 'manualBeam',
               'weakpoint',
             );
+            const chainBonus = this.store.grantDirectCredits(
+              wpCred * (0.35 + Math.min(10, this.weakpointChain) * 0.15),
+              isCrit ? 'clickCrit' : 'manualBeam',
+            );
             this.emitScreenPopup(
               prevWp,
-              `WEAKPOINT ×${this.weakpointChain} +${formatNumber(wpCred)}`,
+              `WEAKPOINT ×${this.weakpointChain} +${formatNumber(wpCred + chainBonus)}`,
               '#fde047',
               true,
             );
@@ -1602,9 +1606,9 @@ export class SceneManager {
             b.material === MaterialId.ExoticQuartz ||
             b.material === MaterialId.Solarite,
         );
-        if (volatileVoxel && Math.random() < 0.11) {
-          this.volatileCooldown = 1.6;
-          const vRad = Math.min(4.2, Math.max(2.6, radius + 1.2));
+        if (volatileVoxel && Math.random() < 0.14) {
+          this.volatileCooldown = 1.4;
+          const vRad = Math.min(5.5, Math.max(3.0, radius + 1.4));
           const vPos = new THREE.Vector3(
             volatileVoxel.x + 0.5,
             volatileVoxel.y + 0.5,
@@ -1616,7 +1620,7 @@ export class SceneManager {
             volatileVoxel.y,
             volatileVoxel.z,
             vRad,
-            dmg * 2.4,
+            dmg * 4.5,
             {
               coreDamageMult: stats.coreDamageMultiplier,
               hardnessPenetration: stats.hardnessPenetration,
@@ -2079,7 +2083,7 @@ export class SceneManager {
             target.y,
             target.z,
             qStats.vortexRadius,
-            qStats.beamDamage * 2.2 * giantMult,
+            qStats.beamDamage * 5.5 * giantMult,
             {
               coreDamageMult: qStats.coreDamageMultiplier,
               hardnessPenetration: qStats.hardnessPenetration,
@@ -2184,7 +2188,9 @@ export class SceneManager {
         this.triggerSuperWeapon(
           this.store.getStats().scoutCount > 0 && this.store.telemetry.swarmFrenzyRemaining <= 0
             ? 'swarm_frenzy'
-            : 'antimatter_bomb',
+            : Math.random() < 0.4
+              ? 'solar_lance'
+              : 'antimatter_bomb',
           true,
         );
       }

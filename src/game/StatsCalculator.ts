@@ -156,7 +156,22 @@ export function computeEffectiveStats(
     if (def) masteryBonusSum += def.masteryBonus * masteryMultAmp;
   }
 
-  // Excavation (snappy early hold-beam feel; AoE radius scales smoothly since volume is r^3)
+  // Excavation (snappy hold-beam feel; soft-cap radius above 6.0 vox into bonus beam damage for perf & manual punch)
+  const rawMiningRadius =
+    1.0 +
+    lv('exc_radius') * 0.32 +
+    lv('exc_planetcracker') * 0.85 +
+    lv('exc_stellar_beam') * 0.5 +
+    supAperture * 0.45 +
+    relRadiusAdd +
+    alloyRad;
+  const miningRadius =
+    rawMiningRadius <= 6.0
+      ? rawMiningRadius
+      : 6.0 + 2.0 * (1 - Math.exp(-(rawMiningRadius - 6.0) / 3.5));
+  const overflowRadiusDmgMult =
+    rawMiningRadius > 6.0 ? 1 + (rawMiningRadius - 6.0) * 0.35 : 1.0;
+
   const beamDamage =
     2.0 *
     (1 + genesis * 0.15) *
@@ -167,18 +182,11 @@ export function computeEffectiveStats(
     (1 + relBeamMult) *
     (1 + alloyBeam) *
     (1 + msDmgBonus) *
+    overflowRadiusDmgMult *
     astralGlobalMult *
     deepCosmicMult;
 
   const beamTickRate = (5.0 + lv('exc_rate') * 0.65) * overclockMult;
-  const miningRadius =
-    1.0 +
-    lv('exc_radius') * 0.32 +
-    lv('exc_planetcracker') * 0.85 +
-    lv('exc_stellar_beam') * 0.5 +
-    supAperture * 0.45 +
-    relRadiusAdd +
-    alloyRad;
 
   const critMultiplier = 2.0 + lv('exc_crit') * 0.45 + relCritAdd;
   const critRadiusBonus = 0.25 + lv('exc_crit') * 0.12;
@@ -207,7 +215,7 @@ export function computeEffectiveStats(
     deepCosmicMult;
   const droneFireRate =
     1.05 * (1 + lv('auto_speed') * 0.1) * (1 + relDroneSpd) * frenzySpd * overclockMult;
-  const droneAoE = 1.0 + lv('auto_aoe') * 0.25 + supAperture * 0.2;
+  const droneAoE = Math.min(5.0, 1.0 + lv('auto_aoe') * 0.25 + supAperture * 0.2);
 
   // Refinery & Economy
   const flareMult = solarFlareActive ? 2.0 : 1.0;
@@ -248,8 +256,8 @@ export function computeEffectiveStats(
   const prismaticRicochets = lv('qnt_prisma') + relPrisma;
   const vortexLv = lv('qnt_vortex');
   const vortexUnlocked = vortexLv > 0;
-  const vortexInterval = Math.max(2.5, 9.0 - vortexLv * 0.7);
-  const vortexRadius = 1.8 + vortexLv * 0.45;
+  const vortexInterval = Math.max(2.2, 7.5 - vortexLv * 0.75);
+  const vortexRadius = Math.min(7.5, 2.4 + vortexLv * 0.65);
   const temporalEchoChance = Math.min(0.92, lv('qnt_echo') * 0.055 + relEcho);
   const offlineEfficiency = 0.5 + qntWarp * 0.2;
   const giantDamageMultiplier = 1 + lv('qnt_collapse') * 0.45;
