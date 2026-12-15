@@ -9,8 +9,8 @@ import { CelestialBodyDef } from '../game/CelestialBodies';
 import { getUnlockedFeatures } from '../game/FeatureUnlocks';
 import { audioManager } from '../game/AudioManager';
 import { formatNumber, GameStore } from '../game/GameStore';
-import { DroneSystem } from './DroneSystem';
-import { MothershipSystem } from './MothershipSystem';
+import { computeDroneUpgrades, DroneSystem } from './DroneSystem';
+import { computeMothershipUpgrades, MothershipSystem } from './MothershipSystem';
 import { ParticleSystem } from './ParticleSystem';
 import { MATERIALS, MaterialId } from './VoxelConstants';
 import {
@@ -447,12 +447,14 @@ export class SceneManager {
     // Load initial celestial body
     this.loadCelestialBody(this.store.getCurrentBody());
     this.syncDroneFleet();
+    this.syncVisualUpgrades();
 
     this.unsubBody = this.store.onBodyChange((body) => {
       this.loadCelestialBody(body);
     });
     this.unsubStore = this.store.subscribe(() => {
       this.syncDroneFleet();
+      this.syncVisualUpgrades();
       const s = this.store.getState().settings;
       this.bloomPass.strength = this.mobilePerfReduced ? 0 : s.bloomStrength * 0.45;
       // Baked 4-corner stylized vertex AO in GreedyMesher handles crevices on mobile without a 2nd full-scene pass
@@ -924,6 +926,28 @@ export class SceneManager {
       droneFireRate: s.droneFireRate,
       droneAoE: s.droneAoE,
     });
+  }
+
+  private syncVisualUpgrades(): void {
+    const state = this.store.getState();
+    const stats = this.store.getStats();
+    let totalAlloys = 0;
+    for (const count of Object.values(state.alloys)) {
+      totalAlloys += count;
+    }
+
+    const shipVisuals = computeMothershipUpgrades(state.skills, {
+      supernovaCount: state.supernovaCount,
+      equippedRelicCount: state.equippedRelicIds.length,
+      totalAlloys,
+    });
+    this.mothership.syncUpgrades(shipVisuals);
+
+    const droneVisuals = computeDroneUpgrades(state.skills, {
+      droneWeakpointHunter: stats.droneWeakpointHunter,
+      totalAlloys,
+    });
+    this.drones.syncUpgrades(droneVisuals);
   }
 
   setAutoRotate(enabled: boolean): void {

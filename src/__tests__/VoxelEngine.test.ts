@@ -8,6 +8,8 @@ import {
   QUARTER_VOXEL,
   VoxelGrid,
 } from '../engine/VoxelModelBuilder';
+import { computeMothershipUpgrades, MothershipSystem } from '../engine/MothershipSystem';
+import { computeDroneUpgrades, DroneSystem } from '../engine/DroneSystem';
 import { CELESTIAL_BODIES, getBodyById } from '../game/CelestialBodies';
 
 describe('VoxelWorld & 1x1x1 Base Unit Scale Engine', () => {
@@ -121,5 +123,104 @@ describe('VoxelWorld & 1x1x1 Base Unit Scale Engine', () => {
     built.solid!.dispose();
     built.emissive!.dispose();
     ring.dispose();
+  });
+
+  it('upgrades Mothership voxel hull, emitter muzzle, and modules as miner skills progress', () => {
+    const ship = new MothershipSystem();
+    const countShipVerts = () => {
+      let total = 0;
+      ship.group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          total += obj.geometry.attributes.position.count;
+        }
+      });
+      return total;
+    };
+
+    const baseVerts = countShipVerts();
+    const baseEmitter = ship.getEmitterWorldPos();
+
+    const midVisuals = computeMothershipUpgrades(
+      {
+        genesis: 2,
+        exc_power: 4,
+        exc_radius: 3,
+        ref_value: 4,
+        core_xray: 1,
+        qnt_overclock: 3,
+      },
+      { equippedRelicCount: 2 },
+    );
+    expect(midVisuals.excavationTier).toBeGreaterThanOrEqual(1);
+    expect(midVisuals.refineryTier).toBeGreaterThanOrEqual(1);
+    expect(midVisuals.hasXRayDish).toBe(true);
+    expect(midVisuals.quantumTier).toBeGreaterThanOrEqual(1);
+    expect(midVisuals.relicSlotsLit).toBe(2);
+
+    ship.syncUpgrades(midVisuals);
+    const midVerts = countShipVerts();
+    expect(midVerts).toBeGreaterThan(baseVerts);
+
+    const endVisuals = computeMothershipUpgrades(
+      {
+        exc_planetcracker: 1,
+        ref_alchemist: 3,
+        core_nova_crack: 2,
+        qnt_void_siphon: 3,
+        sup_spark: 8,
+      },
+      { supernovaCount: 3, equippedRelicCount: 4, totalAlloys: 20 },
+    );
+    expect(endVisuals.excavationTier).toBe(3);
+    expect(endVisuals.refineryTier).toBe(3);
+    expect(endVisuals.coreTier).toBe(2);
+    expect(endVisuals.quantumTier).toBe(2);
+    expect(endVisuals.supernovaTier).toBe(2);
+
+    ship.syncUpgrades(endVisuals);
+    const endVerts = countShipVerts();
+    const endEmitter = ship.getEmitterWorldPos();
+    expect(endVerts).toBeGreaterThan(midVerts);
+    expect(endEmitter.z).toBeGreaterThan(baseEmitter.z);
+
+    ship.dispose();
+  });
+
+  it('upgrades all 4 Drone archetype voxel models as automation skills progress', () => {
+    const drones = new DroneSystem();
+    const countDroneModelVerts = () => {
+      let total = 0;
+      drones.group.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh) {
+          total += obj.geometry.attributes.position.count;
+        }
+      });
+      return total;
+    };
+
+    const baseVerts = countDroneModelVerts();
+
+    const mk2 = computeDroneUpgrades({ auto_power: 4, auto_speed: 2, auto_aoe: 1 });
+    expect(mk2.tier).toBe(1);
+    expect(mk2.hasSplashDiffusers).toBe(true);
+    expect(mk2.hasOverclockFins).toBe(true);
+    expect(mk2.hasHivemind).toBe(false);
+
+    drones.syncUpgrades(mk2);
+    const mk2Verts = countDroneModelVerts();
+    expect(mk2Verts).toBeGreaterThan(baseVerts);
+
+    const mk4 = computeDroneUpgrades(
+      { auto_power: 20, auto_speed: 10, auto_aoe: 6, auto_hivemind: 3 },
+      { droneWeakpointHunter: true },
+    );
+    expect(mk4.tier).toBe(3);
+    expect(mk4.hasHivemind).toBe(true);
+
+    drones.syncUpgrades(mk4);
+    const mk4Verts = countDroneModelVerts();
+    expect(mk4Verts).toBeGreaterThan(mk2Verts);
+
+    drones.dispose();
   });
 });

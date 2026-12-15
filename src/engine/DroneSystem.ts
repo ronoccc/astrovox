@@ -58,61 +58,235 @@ const ARCHETYPE_COLORS: Record<DroneArchetype, number> = {
 const HULL_LIGHT = 0x8699b5;
 const HULL_MID = 0x4b5b76;
 const HULL_DARK = 0x243043;
+const HULL_GOLD = 0xfbbf24;
+const HULL_PLATINUM = 0xdbeafe;
+const GLOW_GOLD = 0xfde047;
+const GLOW_TEAL = 0x2dd4bf;
 
-function buildDroneArchetypeModel(archetype: DroneArchetype): BuiltVoxelModel {
+export interface DroneUpgradeVisuals {
+  /** 0..3 (Mk I -> Mk IV) */
+  tier: number;
+  hasSplashDiffusers: boolean;
+  hasHivemind: boolean;
+  hasOverclockFins: boolean;
+}
+
+export const DEFAULT_DRONE_VISUALS: DroneUpgradeVisuals = {
+  tier: 0,
+  hasSplashDiffusers: false,
+  hasHivemind: false,
+  hasOverclockFins: false,
+};
+
+export function computeDroneUpgrades(
+  skills: Record<string, number>,
+  options: { droneWeakpointHunter?: boolean; totalAlloys?: number } = {},
+): DroneUpgradeVisuals {
+  const lv = (id: string) => skills[id] ?? 0;
+  const droneScore =
+    lv('auto_power') +
+    lv('auto_speed') * 1.5 +
+    lv('auto_aoe') * 2.5 +
+    lv('auto_hivemind') * 6 +
+    lv('sup_fleet') * 3 +
+    lv('qnt_overclock') * 0.75 +
+    (options.droneWeakpointHunter ? 6 : 0) +
+    Math.min(8, (options.totalAlloys ?? 0) * 0.5);
+
+  const tier =
+    lv('auto_hivemind') >= 2 || droneScore >= 32
+      ? 3
+      : lv('auto_hivemind') >= 1 || droneScore >= 14
+        ? 2
+        : droneScore >= 3
+          ? 1
+          : 0;
+
+  return {
+    tier,
+    hasSplashDiffusers: lv('auto_aoe') >= 1,
+    hasHivemind: lv('auto_hivemind') >= 1,
+    hasOverclockFins: lv('auto_speed') >= 2 || lv('qnt_overclock') >= 2,
+  };
+}
+
+function droneVisualsKey(v: DroneUpgradeVisuals): string {
+  return `${v.tier}:${v.hasSplashDiffusers ? 1 : 0}:${v.hasHivemind ? 1 : 0}:${v.hasOverclockFins ? 1 : 0}`;
+}
+
+function buildDroneArchetypeModel(
+  archetype: DroneArchetype,
+  upgrades: DroneUpgradeVisuals = DEFAULT_DRONE_VISUALS,
+): BuiltVoxelModel {
   const g = new VoxelGrid();
   const accent = ARCHETYPE_COLORS[archetype];
+  const tier = upgrades.tier;
+  const trimHull = tier >= 3 ? HULL_GOLD : tier >= 2 ? HULL_PLATINUM : HULL_LIGHT;
+  const hdr = 1.5 + tier * 0.14;
 
   if (archetype === 'scout') {
-    // Sleek twin-fin dart interceptor (5 x 3 x 6 sub-voxels)
-    g.fillBox(0, 0, -2, 0, 0, 2, HULL_LIGHT);
+    // Sleek twin-fin dart interceptor (base 5 x 3 x 6 sub-voxels)
+    g.fillBox(0, 0, -2, 0, 0, 2, trimHull);
     g.set(0, 1, 0, HULL_DARK);
-    g.set(0, 1, 1, accent, true, 1.5); // cockpit visor
-    g.set(0, 0, 3, accent, true, 1.6); // nose laser tip
+    g.set(0, 1, 1, tier >= 3 ? GLOW_GOLD : accent, true, hdr); // cockpit visor
+    g.set(0, 0, 3, accent, true, hdr + 0.1); // nose laser tip
     g.mirrorBoxX(1, 0, -2, 1, 0, 1, HULL_MID);
-    g.mirrorBoxX(2, 0, -2, 2, 0, -1, accent); // swept wingtips
-    g.set(0, 0, -3, accent, true, 1.6); // rear thruster
+    g.mirrorBoxX(2, 0, -2, 2, 0, -1, tier >= 3 ? HULL_GOLD : accent); // swept wingtips
+    g.set(0, 0, -3, accent, true, hdr + 0.1); // rear thruster
     g.mirrorX(1, 0, -2, HULL_DARK);
+
+    if (tier >= 1) {
+      // Mk II: Extended swept wingtip blades + twin under-wing micro-laser barrels
+      g.mirrorX(3, 0, -2, trimHull);
+      g.mirrorX(3, 0, -1, accent, true, hdr);
+      g.mirrorBoxX(1, -1, 1, 1, -1, 2, HULL_DARK);
+      g.mirrorX(1, -1, 3, accent, true, hdr);
+    }
+    if (tier >= 2) {
+      // Mk III: Armored forward cowling + twin tail fins + dual outboard thrusters
+      g.set(0, 1, 2, HULL_MID);
+      g.mirrorX(1, 1, -2, trimHull);
+      g.mirrorX(2, 0, -3, accent, true, hdr + 0.1);
+    }
+    if (tier >= 3) {
+      // Mk IV: Gilded tri-prong forward accelerator fork
+      g.mirrorX(1, 0, 3, GLOW_GOLD, true, hdr + 0.2);
+      g.set(0, 0, 4, GLOW_GOLD, true, hdr + 0.25);
+    }
+    if (upgrades.hasSplashDiffusers) {
+      g.mirrorX(2, -1, 0, GLOW_GOLD, true, hdr);
+    }
+    if (upgrades.hasOverclockFins) {
+      g.mirrorX(2, 1, -2, GLOW_TEAL, true, hdr);
+    }
+    if (upgrades.hasHivemind) {
+      g.set(0, 2, -1, GLOW_TEAL, true, hdr + 0.2);
+    }
   } else if (archetype === 'barge') {
-    // Heavy industrial ore hauler with twin cargo hoppers (7 x 4 x 7 sub-voxels)
+    // Heavy industrial ore hauler with twin cargo hoppers (base 7 x 4 x 7 sub-voxels)
     g.fillBox(-1, -1, -2, 1, 1, 2, HULL_MID);
-    g.fillBox(-1, 1, -2, 1, 1, 1, HULL_LIGHT);
+    g.fillBox(-1, 1, -2, 1, 1, 1, trimHull);
     g.fillBox(-1, 2, -2, 1, 2, -1, HULL_DARK);
-    g.set(0, 2, 0, accent, true, 1.45); // bridge beacon
+    g.set(0, 2, 0, tier >= 3 ? GLOW_GOLD : accent, true, hdr); // bridge beacon
     // Twin armored cargo hoppers
     g.mirrorBoxX(2, -1, -2, 3, 0, 2, HULL_DARK);
-    g.mirrorBoxX(2, 1, -1, 3, 1, 1, accent); // hazard stripes
+    g.mirrorBoxX(2, 1, -1, 3, 1, 1, tier >= 3 ? HULL_GOLD : accent); // hazard stripes
     // Heavy prow & dual mining emitters
     g.fillBox(-1, 0, 3, 1, 0, 3, HULL_DARK);
-    g.mirrorX(1, 0, 3, accent, true, 1.55);
+    g.mirrorX(1, 0, 3, accent, true, hdr + 0.05);
     // Twin heavy rear thrusters
-    g.mirrorX(2, 0, -3, accent, true, 1.6);
-    g.set(0, 0, -3, accent, true, 1.4);
+    g.mirrorX(2, 0, -3, accent, true, hdr + 0.1);
+    g.set(0, 0, -3, accent, true, hdr);
+
+    if (tier >= 1) {
+      // Mk II: Reinforced prow bumper + twin dorsal capacitor coils
+      g.mirrorX(2, 0, 3, trimHull);
+      g.mirrorX(1, 2, 1, accent, true, hdr);
+    }
+    if (tier >= 2) {
+      // Mk III: Heavy central siege emitter + dorsal exhaust stacks + reinforced hoppers
+      g.set(0, -1, 3, HULL_DARK);
+      g.set(0, -1, 4, GLOW_GOLD, true, hdr + 0.15);
+      g.mirrorX(2, 2, -2, trimHull);
+      g.mirrorBoxX(3, 1, -2, 3, 1, 2, HULL_MID);
+    }
+    if (tier >= 3) {
+      // Mk IV: Dreadnought outrigger shields with glowing front rams
+      g.mirrorBoxX(4, 0, -1, 4, 0, 2, HULL_GOLD);
+      g.mirrorX(4, 0, 3, GLOW_GOLD, true, hdr + 0.2);
+    }
+    if (upgrades.hasSplashDiffusers) {
+      g.mirrorBoxX(2, -2, 1, 2, -2, 2, HULL_DARK);
+      g.mirrorX(2, -2, 2, GLOW_GOLD, true, hdr + 0.1);
+    }
+    if (upgrades.hasOverclockFins) {
+      g.mirrorX(3, 0, -3, GLOW_TEAL, true, hdr + 0.1);
+    }
+    if (upgrades.hasHivemind) {
+      g.set(0, 3, -1, GLOW_TEAL, true, hdr + 0.2);
+    }
   } else if (archetype === 'trench') {
-    // Wide twin-boom laser cutter (9 x 3 x 6 sub-voxels)
+    // Wide twin-boom laser cutter (base 9 x 3 x 6 sub-voxels)
     g.fillBox(-3, 0, -1, 3, 0, 0, HULL_MID);
-    g.fillBox(-1, 1, -1, 1, 1, 0, HULL_LIGHT);
-    g.set(0, 0, 1, accent, true, 1.7); // central plasma cutter core
-    g.set(0, 1, 1, accent, true, 1.5);
+    g.fillBox(-1, 1, -1, 1, 1, 0, trimHull);
+    g.set(0, 0, 1, accent, true, hdr + 0.2); // central plasma cutter core
+    g.set(0, 1, 1, accent, true, hdr);
     // Twin forward catamaran booms
     g.mirrorBoxX(3, -1, -2, 4, 0, 2, HULL_DARK);
-    g.mirrorBoxX(3, 1, -2, 3, 1, 1, HULL_LIGHT);
-    g.mirrorX(4, 0, 2, accent, true, 1.6); // dual wingtip cutters
-    g.mirrorX(3, 0, 3, accent, true, 1.55);
+    g.mirrorBoxX(3, 1, -2, 3, 1, 1, trimHull);
+    g.mirrorX(4, 0, 2, accent, true, hdr + 0.1); // dual wingtip cutters
+    g.mirrorX(3, 0, 3, accent, true, hdr + 0.05);
     // Dual rear drives
-    g.mirrorX(3, 0, -3, accent, true, 1.6);
+    g.mirrorX(3, 0, -3, accent, true, hdr + 0.1);
+
+    if (tier >= 1) {
+      // Mk II: Extended forward plasma rails + dorsal stabilizer fins
+      g.mirrorX(3, 0, 3, trimHull);
+      g.mirrorX(3, 0, 4, accent, true, hdr + 0.15);
+      g.mirrorX(2, 1, -1, trimHull);
+    }
+    if (tier >= 2) {
+      // Mk III: Armored bridge arch over plasma core + outboard wingtip cutter pylons
+      g.fillBox(-2, 2, -1, 2, 2, 0, HULL_DARK);
+      g.set(0, 2, 0, accent, true, hdr + 0.1);
+      g.mirrorBoxX(5, 0, 0, 5, 0, 1, HULL_MID);
+      g.mirrorX(5, 0, 2, accent, true, hdr + 0.15);
+    }
+    if (tier >= 3) {
+      // Mk IV: Gilded quad-emitter array + supercharged core
+      g.set(0, 0, 2, GLOW_GOLD, true, hdr + 0.25);
+      g.mirrorX(4, 0, 3, GLOW_GOLD, true, hdr + 0.2);
+    }
+    if (upgrades.hasSplashDiffusers) {
+      g.mirrorX(2, -1, 1, GLOW_GOLD, true, hdr + 0.1);
+    }
+    if (upgrades.hasOverclockFins) {
+      g.mirrorX(4, 0, -3, GLOW_TEAL, true, hdr + 0.1);
+    }
+    if (upgrades.hasHivemind) {
+      g.set(0, 3, -1, GLOW_TEAL, true, hdr + 0.2);
+    }
   } else {
-    // Seeker: agile diamond-wing scanner (7 x 5 x 6 sub-voxels)
+    // Seeker: agile diamond-wing scanner (base 7 x 5 x 6 sub-voxels)
     g.fillBox(0, -1, -2, 0, 1, 2, HULL_MID);
-    g.set(0, 2, -1, HULL_LIGHT);
-    g.set(0, 2, 0, accent, true, 1.55); // dorsal scanner dish
+    g.set(0, 2, -1, trimHull);
+    g.set(0, 2, 0, accent, true, hdr + 0.05); // dorsal scanner dish
     g.set(0, -2, -1, HULL_DARK);
-    g.set(0, 0, 3, accent, true, 1.65); // forward ore sensor eye
+    g.set(0, 0, 3, accent, true, hdr + 0.15); // forward ore sensor eye
     // Diamond-swept wings
-    g.mirrorBoxX(1, 0, -1, 2, 0, 1, HULL_LIGHT);
-    g.mirrorX(3, 0, 0, accent, true, 1.45);
+    g.mirrorBoxX(1, 0, -1, 2, 0, 1, trimHull);
+    g.mirrorX(3, 0, 0, accent, true, hdr);
     g.mirrorX(1, 1, -1, HULL_DARK);
-    g.set(0, 0, -3, accent, true, 1.6);
+    g.set(0, 0, -3, accent, true, hdr + 0.1);
+
+    if (tier >= 1) {
+      // Mk II: Extended diamond wingtips + twin forward scanner prongs
+      g.mirrorX(4, 0, 0, accent, true, hdr + 0.1);
+      g.mirrorX(1, 0, 2, HULL_DARK);
+      g.mirrorX(1, 0, 3, accent, true, hdr + 0.1);
+    }
+    if (tier >= 2) {
+      // Mk III: Taller dorsal scanner spire + underslung ore-lance keel
+      g.set(0, 3, -1, HULL_DARK);
+      g.mirrorX(1, 2, -1, accent, true, hdr);
+      g.fillBox(0, -2, 0, 0, -2, 2, HULL_MID);
+      g.set(0, -2, 3, accent, true, hdr + 0.15);
+    }
+    if (tier >= 3) {
+      // Mk IV: Gilded diamond resonators + upper/lower stabilizer fins
+      g.mirrorX(2, 1, 0, GLOW_GOLD, true, hdr + 0.2);
+      g.mirrorX(2, -1, 0, HULL_GOLD);
+      g.set(0, 0, 4, GLOW_GOLD, true, hdr + 0.25);
+    }
+    if (upgrades.hasSplashDiffusers) {
+      g.mirrorX(2, -1, 1, GLOW_GOLD, true, hdr + 0.1);
+    }
+    if (upgrades.hasOverclockFins) {
+      g.mirrorX(1, 0, -3, GLOW_TEAL, true, hdr + 0.1);
+    }
+    if (upgrades.hasHivemind) {
+      g.set(0, 4, -1, GLOW_TEAL, true, hdr + 0.2);
+    }
   }
 
   return g.build(QUARTER_VOXEL);
@@ -136,6 +310,8 @@ export class DroneSystem {
   private readonly trailInstanced: THREE.InstancedMesh;
 
   private readonly drones: DroneUnit[] = [];
+  private currentVisuals: DroneUpgradeVisuals = { ...DEFAULT_DRONE_VISUALS };
+  private currentVisualKey = droneVisualsKey(DEFAULT_DRONE_VISUALS);
   private readonly dummy = new THREE.Object3D();
   private readonly colorTmp = new THREE.Color();
   private readonly tangentTmp = new THREE.Vector3();
@@ -212,6 +388,33 @@ export class DroneSystem {
       this.archetypeMeshes[arch].solid.castShadow = enabled;
       this.archetypeMeshes[arch].solid.receiveShadow = enabled;
     }
+  }
+
+  syncUpgrades(visuals: DroneUpgradeVisuals): void {
+    const nextKey = droneVisualsKey(visuals);
+    if (nextKey === this.currentVisualKey) return;
+
+    this.currentVisuals = { ...visuals };
+    this.currentVisualKey = nextKey;
+
+    for (const arch of ARCHETYPES) {
+      const built = buildDroneArchetypeModel(arch, this.currentVisuals);
+      const bucket = this.archetypeMeshes[arch];
+
+      const nextSolid =
+        built.solid ?? new THREE.BoxGeometry(QUARTER_VOXEL, QUARTER_VOXEL, QUARTER_VOXEL);
+      bucket.solid.geometry.dispose();
+      bucket.solid.geometry = nextSolid;
+
+      if (bucket.emissive && built.emissive) {
+        bucket.emissive.geometry.dispose();
+        bucket.emissive.geometry = built.emissive;
+      }
+    }
+  }
+
+  getVisualState(): DroneUpgradeVisuals {
+    return { ...this.currentVisuals };
   }
 
   syncFleet(config: DroneSwarmConfig): void {
@@ -333,10 +536,12 @@ export class DroneSystem {
         this.trailInstanced.setMatrixAt(trailCount, this.dummy.matrix);
 
         const fade = 1.0 - s * 0.34;
+        const trailBoost =
+          1.45 + this.currentVisuals.tier * 0.14 + (this.currentVisuals.hasOverclockFins ? 0.12 : 0);
         if (config.frenzyActive) {
           this.colorTmp.setRGB(1.7 * fade, 1.35 * fade, 0.38 * fade);
         } else {
-          this.colorTmp.setHex(ARCHETYPE_COLORS[d.archetype]).multiplyScalar(1.45 * fade);
+          this.colorTmp.setHex(ARCHETYPE_COLORS[d.archetype]).multiplyScalar(trailBoost * fade);
         }
         this.trailInstanced.setColorAt(trailCount, this.colorTmp);
         trailCount++;
@@ -390,7 +595,10 @@ export class DroneSystem {
         if (len > 0.01) {
           this.midTmp.addVectors(d.pos, d.targetPos).multiplyScalar(0.5);
           this.quatTmp.setFromUnitVectors(this.upAxis, this.dirTmp.normalize());
-          const beamThickness = d.archetype === 'barge' ? 2.0 : 1.0; // 1/4 voxel for barge, 1/8 voxel for others
+          const tierBonus =
+            this.currentVisuals.tier * 0.16 + (this.currentVisuals.hasSplashDiffusers ? 0.16 : 0);
+          const beamThickness =
+            (d.archetype === 'barge' ? 2.0 : 1.0) + tierBonus; // scales up as drone weapons & AoE upgrade
 
           this.dummy.position.copy(this.midTmp);
           this.dummy.quaternion.copy(this.quatTmp);
@@ -398,6 +606,7 @@ export class DroneSystem {
           this.dummy.updateMatrix();
           this.beamInstanced.setMatrixAt(beamCount, this.dummy.matrix);
 
+          const beamHdr = 1.65 + this.currentVisuals.tier * 0.15;
           this.colorTmp
             .setHex(
               config.frenzyActive
@@ -406,7 +615,7 @@ export class DroneSystem {
                   ? 0xffa94d
                   : ARCHETYPE_COLORS[d.archetype],
             )
-            .multiplyScalar(1.65);
+            .multiplyScalar(beamHdr);
           this.beamInstanced.setColorAt(beamCount, this.colorTmp);
           beamCount++;
         }
