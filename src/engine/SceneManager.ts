@@ -2237,6 +2237,10 @@ export class SceneManager {
         this.weakpointChain = 0;
         this.weakpointSpawnCooldown = this.store.telemetry.pulsarSurgeActive ? 2.8 : 6.5;
         this.store.updateTelemetry({ weakpointIndicator: null });
+      } else if (!this.store.shouldShowWeakpointIndicator()) {
+        if (this.store.telemetry.weakpointIndicator !== null) {
+          this.store.updateTelemetry({ weakpointIndicator: null });
+        }
       } else {
         // Project Weakpoint to screen space for off-screen / back-of-planet directional indicator
         this.weakpointIndicatorAccum += realDt;

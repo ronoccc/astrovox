@@ -129,7 +129,9 @@ export const HudOverlay: React.FC<Props> = ({
   return (
     <div className="hud-layer">
       {/* Weakpoint Off-Screen / Back-of-Planet Directional Indicator */}
-      {tel.weakpointIndicator && tel.weakpointIndicator.active && (
+      {store.shouldShowWeakpointIndicator() &&
+        tel.weakpointIndicator &&
+        tel.weakpointIndicator.active && (
         <div
           className="weakpoint-edge-indicator"
           style={{

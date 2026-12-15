@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BarChart3, Copy, Download, Settings, Trash2, Upload, X } from 'lucide-react';
-import { GameStore } from '../game/GameStore';
+import { GameStore, WeakpointIndicatorMode } from '../game/GameStore';
 
 interface Props {
   store: GameStore;
@@ -227,6 +227,41 @@ export const SettingsModal: React.FC<Props> = ({ store, onClose }) => {
               onChange={(e) => store.updateSettings({ enableShadows: e.target.checked })}
             />
           </label>
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              fontSize: 13,
+            }}
+          >
+            <div>
+              <div>Weakpoint Edge Indicator</div>
+              <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                Auto hides after early tutorial hits or idle mode
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+              {(
+                [
+                  { id: 'auto', label: 'Auto' },
+                  { id: 'always', label: 'Always' },
+                  { id: 'off', label: 'Off' },
+                ] as { id: WeakpointIndicatorMode; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`auto-pill ${(settings.weakpointIndicatorMode ?? 'auto') === opt.id ? 'on' : ''}`}
+                  onClick={() => store.updateSettings({ weakpointIndicatorMode: opt.id })}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <label
             style={{

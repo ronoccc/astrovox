@@ -19,11 +19,16 @@ import { CurrencyType, getSkillCost, SKILL_MAP, SKILL_NODES } from './SkillTreeD
 import { computeEffectiveStats, EffectiveStats } from './StatsCalculator';
 import { MATERIALS, MaterialId } from '../engine/VoxelConstants';
 
+export type WeakpointIndicatorMode = 'auto' | 'always' | 'off';
+
+export const WEAKPOINT_TUTORIAL_HITS = 3;
+
 export interface GameSettings {
   bloomStrength: number;
   audioVolume: number;
   shakeStrength: number;
   showPerfHud: boolean;
+  weakpointIndicatorMode: WeakpointIndicatorMode;
   enableShadows: boolean;
   enableAO: boolean;
   autoCollapse: boolean;
@@ -261,6 +266,7 @@ function createDefaultSave(): SaveState {
       audioVolume: 0.35,
       shakeStrength: 0.85,
       showPerfHud: false,
+      weakpointIndicatorMode: 'auto',
       enableShadows: true,
       enableAO: true,
       autoCollapse: false,
@@ -440,6 +446,7 @@ export class GameStore {
           audioVolume: parsed.settings?.audioVolume ?? 0.35,
           shakeStrength: parsed.settings?.shakeStrength ?? 0.85,
           showPerfHud: parsed.settings?.showPerfHud ?? false,
+          weakpointIndicatorMode: parsed.settings?.weakpointIndicatorMode ?? 'auto',
           enableShadows: parsed.settings?.enableShadows ?? true,
           enableAO: parsed.settings?.enableAO ?? true,
           autoCollapse: parsed.settings?.autoCollapse ?? false,
@@ -1532,6 +1539,10 @@ export class GameStore {
     return true;
   }
 
+  shouldShowWeakpointIndicator(): boolean {
+    return shouldShowWeakpointIndicator(this.state);
+  }
+
   exportSaveString(): string {
     return btoa(unescape(encodeURIComponent(JSON.stringify(this.state))));
   }
@@ -1541,7 +1552,12 @@ export class GameStore {
       const json = decodeURIComponent(escape(atob(encoded.trim())));
       const parsed = JSON.parse(json) as Partial<SaveState>;
       if (!parsed || typeof parsed.credits !== 'number') return false;
-      this.state = { ...createDefaultSave(), ...parsed };
+      const defaults = createDefaultSave();
+      this.state = {
+        ...defaults,
+        ...parsed,
+        settings: { ...defaults.settings, ...(parsed.settings ?? {}) },
+      };
       this.recomputeStats();
       const body = this.getCurrentBody();
       for (const cb of this.bodyChangeListeners) cb(body, true);
@@ -1581,6 +1597,18 @@ export class GameStore {
       },
     );
   }
+}
+
+export function shouldShowWeakpointIndicator(state: Readonly<SaveState>): boolean {
+  const mode = state.settings.weakpointIndicatorMode ?? 'auto';
+  if (mode === 'always') return true;
+  if (mode === 'off') return false;
+  return (
+    state.runTelemetry.weakpointsHit < WEAKPOINT_TUTORIAL_HITS &&
+    state.crackedBodyIds.length === 0 &&
+    state.supernovaCount === 0 &&
+    !state.settings.autoCollapse
+  );
 }
 
 export function formatNumber(n: number): string {
