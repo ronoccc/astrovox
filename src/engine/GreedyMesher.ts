@@ -39,8 +39,9 @@ function buildGeometry(acc: MeshAccumulator): THREE.BufferGeometry | null {
   return geom;
 }
 
-const AO_CURVE = [0.34, 0.56, 0.78, 1.0];
-const FACE_SHADE = [0.88, 0.88, 1.0, 0.72, 0.94, 0.82]; // +X, -X, +Y, -Y, +Z, -Z
+const AO_CURVE = [0.36, 0.58, 0.80, 1.0];
+// Subtle stylized directional face bias (+X, -X, +Y, -Y, +Z, -Z) that complements real-time sun shadows
+const FACE_SHADE = [0.92, 0.86, 1.04, 0.76, 0.96, 0.84];
 
 function vertexAO(side1: number, side2: number, corner: number): number {
   if (side1 && side2) return 0;
@@ -270,12 +271,15 @@ export function buildChunkMesh(chunk: VoxelChunk, getVoxel: VoxelGetter): ChunkM
                 ? [0.8 + ao0 * 0.2, 0.8 + ao1 * 0.2, 0.8 + ao2 * 0.2, 0.8 + ao3 * 0.2]
                 : [ao0, ao1, ao2, ao3];
             acc.aos.push(aos[0], aos[1], aos[2], aos[3]);
-            acc.colors.push(
-              r * aos[0], g * aos[0], b * aos[0],
-              r * aos[1], g * aos[1], b * aos[1],
-              r * aos[2], g * aos[2], b * aos[2],
-              r * aos[3], g * aos[3], b * aos[3],
-            );
+            // Stylized cool-tinted ambient occlusion: occluded voxel crevices retain more blue/cool light
+            // instead of turning muddy grey-black (classic Pixar/stylized PBR look)
+            for (let k = 0; k < 4; k++) {
+              const a = aos[k];
+              const aoR = a;
+              const aoG = a * 0.97 + 0.03;
+              const aoB = Math.min(1.0, a * 0.88 + 0.13);
+              acc.colors.push(r * aoR, g * aoG, b * aoB);
+            }
 
             // Flip diagonal for anisotropy-free AO interpolation
             const flip = ao0 + ao2 > ao1 + ao3;

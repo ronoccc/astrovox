@@ -11,7 +11,7 @@ import {
 } from './VoxelConstants';
 import { chunkKey, VoxelChunk } from './VoxelChunk';
 import { raycastVoxels, VoxelHit } from './VoxelRaycaster';
-import { createProceduralVoxelMaterials } from './VoxelShaders';
+import { createProceduralVoxelMaterials, VoxelShaderUniforms } from './VoxelShaders';
 
 export interface BrokenVoxel {
   x: number;
@@ -37,6 +37,7 @@ export class VoxelWorld {
   private readonly dirtySet = new Set<string>();
 
   private readonly materials: Record<VoxelShaderGroup, THREE.MeshStandardMaterial>;
+  private readonly shaderUniforms: VoxelShaderUniforms;
   private xrayActive = false;
 
   currentBody: CelestialBodyDef | null = null;
@@ -48,7 +49,17 @@ export class VoxelWorld {
   boundRadius = 10;
 
   constructor() {
-    this.materials = createProceduralVoxelMaterials();
+    const bundle = createProceduralVoxelMaterials();
+    this.materials = bundle.materials;
+    this.shaderUniforms = bundle.uniforms;
+  }
+
+  setBodyLighting(atmosphereHex: number, ambientTintHex: number, sunDir?: THREE.Vector3): void {
+    this.shaderUniforms.uRimColor.value.setHex(atmosphereHex);
+    this.shaderUniforms.uShadowTint.value.setHex(ambientTintHex);
+    if (sunDir) {
+      this.shaderUniforms.uSunDir.value.copy(sunDir).normalize();
+    }
   }
 
   loadBody(body: CelestialBodyDef, rareVeinBoost = 0, relicBoost = 0): void {

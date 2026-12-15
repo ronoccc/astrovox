@@ -297,8 +297,18 @@ export class VoxelGrid {
             aoLevels.push(3);
           }
 
-          const boost = cell.emissive ? cell.hdrBoost : faceShade * aoMult;
-          acc.colors.push(tmpColor.r * boost, tmpColor.g * boost, tmpColor.b * boost);
+          if (cell.emissive) {
+            acc.colors.push(
+              tmpColor.r * cell.hdrBoost,
+              tmpColor.g * cell.hdrBoost,
+              tmpColor.b * cell.hdrBoost,
+            );
+          } else {
+            const aoR = faceShade * aoMult;
+            const aoG = faceShade * (aoMult * 0.97 + 0.03);
+            const aoB = faceShade * Math.min(1.0, aoMult * 0.89 + 0.12);
+            acc.colors.push(tmpColor.r * aoR, tmpColor.g * aoG, tmpColor.b * aoB);
+          }
         }
 
         // Flip quad diagonal when AO anisotropy prefers it
@@ -325,9 +335,9 @@ export class VoxelGrid {
 export function createVoxelShipMaterial(voxelSize = QUARTER_VOXEL): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.34,
-    metalness: 0.78,
-    envMapIntensity: 1.15,
+    roughness: 0.30,
+    metalness: 0.72,
+    envMapIntensity: 1.35,
   });
 
   const invSize = (1 / voxelSize).toFixed(4);
@@ -367,24 +377,47 @@ export function createVoxelShipMaterial(voxelSize = QUARTER_VOXEL): THREE.MeshSt
         varying vec3 vSubAxisZ;`,
       )
       .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          // Subtle stylized chamfer catchlight on sub-voxel ship panel edges
+          vec3 cell = fract(vSubVoxelPos * ${invSize} + 0.5);
+          vec3 edgeMask = 1.0 - abs(vSubVoxelFaceNormal);
+          vec3 d = min(cell, 1.0 - cell);
+          vec3 e = (1.0 - smoothstep(0.0, 0.12, d)) * edgeMask;
+          float edgeF = clamp(max(e.x, max(e.y, e.z)), 0.0, 1.0);
+          diffuseColor.rgb += vec3(0.08, 0.095, 0.12) * edgeF;
+        }`,
+      )
+      .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         {
           vec3 cell = fract(vSubVoxelPos * ${invSize} + 0.5);
           vec3 edgeMask = 1.0 - abs(vSubVoxelFaceNormal);
-          float w = 0.11;
+          float w = 0.12;
           vec3 lo = 1.0 - smoothstep(0.0, w, cell);
           vec3 hi = smoothstep(1.0 - w, 1.0, cell);
-          vec3 bevelObj = (hi - lo) * edgeMask * 0.36;
-          float bw = clamp(length(bevelObj), 0.0, 0.38);
+          vec3 bevelObj = (hi - lo) * edgeMask * 0.42;
+          float bw = clamp(length(bevelObj), 0.0, 0.42);
           if (bw > 0.001) {
             vec3 bevelView = normalize(vSubAxisX * bevelObj.x + vSubAxisY * bevelObj.y + vSubAxisZ * bevelObj.z);
             normal = normalize(mix(normal, bevelView, bw));
           }
         }`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          // Soft stylized aerospace Fresnel rim highlight
+          float ndv = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+          float rim = pow(1.0 - ndv, 3.0);
+          totalEmissiveRadiance += vec3(0.32, 0.58, 0.95) * (rim * 0.24);
+        }`,
       );
   };
-  mat.customProgramCacheKey = () => `voxel-ship-mat-${invSize}`;
+  mat.customProgramCacheKey = () => `voxel-ship-mat-v2-${invSize}`;
   return mat;
 }
 

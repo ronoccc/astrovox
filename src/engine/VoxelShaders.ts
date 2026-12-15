@@ -9,6 +9,10 @@ import { VoxelShaderGroup } from './VoxelConstants';
  * - Smooth normal-bent chamfer bevels along 1x1x1 voxel edges.
  */
 const GLSL_NOISE_LIB = /* glsl */ `
+uniform vec3 uRimColor;
+uniform vec3 uShadowTint;
+uniform vec3 uSunDir;
+
 varying vec3 vVoxelPos;
 varying vec3 vVoxelFaceNormal;
 varying vec3 vWorldViewPos;
@@ -98,14 +102,50 @@ vec3 applyVoxelBevel(vec3 curNormal, vec3 worldPos, vec3 faceNormal, float width
   vec3 lo = 1.0 - smoothstep(0.0, width, cell);
   vec3 hi = smoothstep(1.0 - width, 1.0, cell);
   vec3 bevelObj = (hi - lo) * edgeMask * strength;
-  float w = clamp(length(bevelObj), 0.0, 0.42);
+  float w = clamp(length(bevelObj), 0.0, 0.48);
   if (w < 0.001) return curNormal;
   vec3 bevelView = normalize((viewMatrix * vec4(bevelObj, 0.0)).xyz);
   return normalize(mix(curNormal, bevelView, w));
 }
+
+// Returns 0..1 proximity to a 1x1x1 voxel chamfer edge for subtle stylized edge catchlight
+float calcVoxelEdgeFactor(vec3 worldPos, vec3 faceNormal, float width) {
+  vec3 cell = fract(worldPos);
+  vec3 edgeMask = 1.0 - abs(faceNormal);
+  vec3 d = min(cell, 1.0 - cell);
+  vec3 e = (1.0 - smoothstep(0.0, width, d)) * edgeMask;
+  return clamp(max(e.x, max(e.y, e.z)), 0.0, 1.0);
+}
+
+// Stylized painterly Fresnel rim glow (soft grazing silhouette highlight, Pixar/Astroneer feel)
+vec3 calcStylizedRim(vec3 viewNormal, vec3 viewDir, vec3 faceNormalWorld, float ao, float strength) {
+  float ndv = clamp(dot(normalize(viewNormal), normalize(viewDir)), 0.0, 1.0);
+  float rim = pow(1.0 - ndv, 3.1);
+  // Modulate slightly by sky/back orientation so rim feels grounded in the scene lighting
+  float skyBias = 0.55 + 0.45 * clamp(dot(faceNormalWorld, normalize(vec3(-uSunDir.x, 0.65, -uSunDir.z))) * 0.5 + 0.5, 0.0, 1.0);
+  return uRimColor * (rim * skyBias * (0.45 + 0.55 * ao) * strength);
+}
 `;
 
-function injectBaseVertex(shader: THREE.WebGLProgramParametersWithUniforms): void {
+export interface VoxelShaderUniforms {
+  uRimColor: { value: THREE.Color };
+  uShadowTint: { value: THREE.Color };
+  uSunDir: { value: THREE.Vector3 };
+}
+
+export interface ProceduralVoxelMaterialBundle {
+  materials: Record<VoxelShaderGroup, THREE.MeshStandardMaterial>;
+  uniforms: VoxelShaderUniforms;
+}
+
+function injectBaseVertex(
+  shader: THREE.WebGLProgramParametersWithUniforms,
+  uniforms: VoxelShaderUniforms,
+): void {
+  shader.uniforms.uRimColor = uniforms.uRimColor;
+  shader.uniforms.uShadowTint = uniforms.uShadowTint;
+  shader.uniforms.uSunDir = uniforms.uSunDir;
+
   shader.vertexShader = shader.vertexShader
     .replace(
       '#include <common>',
@@ -134,166 +174,221 @@ function injectBaseVertex(shader: THREE.WebGLProgramParametersWithUniforms): voi
 }
 
 /**
- * Creates all 6 pure 3D procedural GLSL PBR materials (zero external textures,
- * seamless 3D corner-wrapping cracks/pockets, and 4-step 3D volumetric crystal raymarching).
+ * Creates all 6 pure 3D procedural GLSL PBR materials with stylized cartoonish realism:
+ * - Warm bevel catchlights & normal-bent chamfer edges
+ * - Cool-tinted crevice AO & painterly macro shading
+ * - Soft atmosphere-tinted Fresnel rim lighting
+ * - 3D Voronoi corner-wrapping cracks/pockets & 4-step volumetric crystal raymarching
  */
-export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE.MeshStandardMaterial> {
-  // 1. CHIPPED MATTE BASALT STONE
+export function createProceduralVoxelMaterials(): ProceduralVoxelMaterialBundle {
+  const uniforms: VoxelShaderUniforms = {
+    uRimColor: { value: new THREE.Color(0x6c8cff) },
+    uShadowTint: { value: new THREE.Color(0x1c2541) },
+    uSunDir: { value: new THREE.Vector3(0.58, 0.72, 0.56).normalize() },
+  };
+
+  // 1. STYLIZED TACTILE STONE (Painterly macro strata + bevel edge catch + soft Fresnel rim)
   const stone = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.94,
+    roughness: 0.78,
     metalness: 0.04,
-    envMapIntensity: 0.25,
+    envMapIntensity: 0.58,
   });
   stone.onBeforeCompile = (shader) => {
-    injectBaseVertex(shader);
+    injectBaseVertex(shader, uniforms);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         {
           vec3 p = vVoxelPos;
-          float nMacro = fbm3(p * 0.65);
-          float nFine = noise3(p * 3.8);
-          vec3 vChip = voronoi3(p * 1.45);
-          float edgeChip = smoothstep(0.0, 0.16, vChip.y);
-          // Subtle chipped stone shade variation wrapping continuously in 3D
-          float shade = 0.68 + nMacro * 0.38 + (nFine - 0.5) * 0.14 - (1.0 - edgeChip) * 0.16;
+          float nMacro = fbm3(p * 0.52);
+          float nFine = noise3(p * 3.2);
+          vec3 vChip = voronoi3(p * 1.25);
+          float edgeChip = smoothstep(0.0, 0.18, vChip.y);
+          float bevelEdge = calcVoxelEdgeFactor(p, vVoxelFaceNormal, 0.11);
+          // Smooth painterly stone variation + subtle warm chamfer edge highlight
+          float shade = 0.76 + nMacro * 0.30 + (nFine - 0.5) * 0.09 - (1.0 - edgeChip) * 0.12;
+          // Lift convex bevel edges slightly (only on unoccluded edges so inner crevices stay crisp)
+          float edgeLift = bevelEdge * smoothstep(0.62, 0.98, vVoxelAO) * 0.11;
           diffuseColor.rgb *= shade;
-        }`,
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-        {
-          // Chipped rock bevel + gentle 3D stone surface relief (calm, zero flicker)
-          float chipW = 0.09 + noise3(vVoxelPos * 4.5) * 0.05;
-          normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, chipW, 0.32);
-          vec3 g = vec3(
-            noise3(vVoxelPos * 2.8 + vec3(0.08, 0.0, 0.0)) - noise3(vVoxelPos * 2.8 - vec3(0.08, 0.0, 0.0)),
-            noise3(vVoxelPos * 2.8 + vec3(0.0, 0.08, 0.0)) - noise3(vVoxelPos * 2.8 - vec3(0.0, 0.08, 0.0)),
-            noise3(vVoxelPos * 2.8 + vec3(0.0, 0.0, 0.08)) - noise3(vVoxelPos * 2.8 - vec3(0.0, 0.0, 0.08))
-          );
-          vec3 gView = (viewMatrix * vec4(g, 0.0)).xyz;
-          normal = normalize(normal - gView * 0.38);
-        }`,
-      );
-  };
-
-  // 2. BRUSHED AEROSPACE METAL
-  const metal = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.28,
-    metalness: 0.9,
-    envMapIntensity: 1.25,
-  });
-  metal.onBeforeCompile = (shader) => {
-    injectBaseVertex(shader);
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        {
-          // Fine directional brushed metal streaks + subtle corner bevel brightening
-          float brush = noise3(vec3(vVoxelPos.x * 2.0, vVoxelPos.y * 18.0, vVoxelPos.z * 2.0));
-          float panel = fbm3(vVoxelPos * 0.5);
-          diffuseColor.rgb *= 0.86 + brush * 0.18 + (panel - 0.5) * 0.1;
+          diffuseColor.rgb += diffuseColor.rgb * edgeLift + vec3(0.024, 0.022, 0.018) * edgeLift;
+          // Subtle cool twilight tint in deep voxel crevices (prevents muddy grey AO)
+          float cavity = clamp(1.0 - vVoxelAO, 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.65 + uShadowTint * 0.22, cavity * 0.42);
         }`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         {
-          float brushR = noise3(vec3(vVoxelPos.x * 2.0, vVoxelPos.y * 22.0, vVoxelPos.z * 2.0));
-          roughnessFactor = clamp(0.22 + brushR * 0.16, 0.18, 0.42);
+          float nR = fbm3(vVoxelPos * 0.7);
+          float bevelEdge = calcVoxelEdgeFactor(vVoxelPos, vVoxelFaceNormal, 0.11);
+          // Slightly smoother tactile clay/ceramic sheen along worn edges so sun/env glints pop
+          roughnessFactor = clamp(0.84 - nR * 0.14 - bevelEdge * 0.16, 0.52, 0.90);
         }`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, 0.095, 0.42);`,
+        {
+          // Tactile chamfered rock bevel + gentle 3D stone surface relief
+          float chipW = 0.10 + noise3(vVoxelPos * 3.8) * 0.04;
+          normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, chipW, 0.38);
+          vec3 g = vec3(
+            noise3(vVoxelPos * 2.4 + vec3(0.08, 0.0, 0.0)) - noise3(vVoxelPos * 2.4 - vec3(0.08, 0.0, 0.0)),
+            noise3(vVoxelPos * 2.4 + vec3(0.0, 0.08, 0.0)) - noise3(vVoxelPos * 2.4 - vec3(0.0, 0.08, 0.0)),
+            noise3(vVoxelPos * 2.4 + vec3(0.0, 0.0, 0.08)) - noise3(vVoxelPos * 2.4 - vec3(0.0, 0.0, 0.08))
+          );
+          vec3 gView = (viewMatrix * vec4(g, 0.0)).xyz;
+          normal = normalize(normal - gView * 0.28);
+        }`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          // Soft stylized Fresnel rim glow + subtle cool indirect bounce in shadowed faces
+          vec3 rimGlow = calcStylizedRim(normal, vViewPosition, vVoxelFaceNormal, vVoxelAO, 0.26);
+          float backFace = clamp(-dot(vVoxelFaceNormal, uSunDir), 0.0, 1.0);
+          totalEmissiveRadiance += rimGlow + uShadowTint * (backFace * vVoxelAO * 0.08);
+        }`,
       );
   };
+  stone.customProgramCacheKey = () => 'astrovox-stone-v2';
 
-  // 3. CRACKED MOLTEN MAGMA (3D Voronoi Lava Fissures Wrapping Around Corners!)
+  // 2. BRUSHED AEROSPACE METAL (Stylized satin sheen + crisp chamfer highlights + rim)
+  const metal = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.26,
+    metalness: 0.84,
+    envMapIntensity: 1.45,
+  });
+  metal.onBeforeCompile = (shader) => {
+    injectBaseVertex(shader, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          float brush = noise3(vec3(vVoxelPos.x * 2.0, vVoxelPos.y * 16.0, vVoxelPos.z * 2.0));
+          float panel = fbm3(vVoxelPos * 0.5);
+          float bevelEdge = calcVoxelEdgeFactor(vVoxelPos, vVoxelFaceNormal, 0.10);
+          diffuseColor.rgb *= 0.88 + brush * 0.16 + (panel - 0.5) * 0.08;
+          diffuseColor.rgb += vec3(0.12, 0.13, 0.15) * bevelEdge * smoothstep(0.55, 0.95, vVoxelAO);
+        }`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        {
+          float brushR = noise3(vec3(vVoxelPos.x * 2.0, vVoxelPos.y * 20.0, vVoxelPos.z * 2.0));
+          float bevelEdge = calcVoxelEdgeFactor(vVoxelPos, vVoxelFaceNormal, 0.10);
+          roughnessFactor = clamp(0.24 + brushR * 0.14 - bevelEdge * 0.08, 0.14, 0.40);
+        }`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, 0.10, 0.44);`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          totalEmissiveRadiance += calcStylizedRim(normal, vViewPosition, vVoxelFaceNormal, vVoxelAO, 0.22);
+        }`,
+      );
+  };
+  metal.customProgramCacheKey = () => 'astrovox-metal-v2';
+
+  // 3. CRACKED MOLTEN MAGMA (3D Voronoi Lava Fissures Wrapping Around Corners + Ember Bleed)
   const magma = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.92,
+    roughness: 0.84,
     metalness: 0.05,
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 1.25,
-    envMapIntensity: 0.2,
+    emissiveIntensity: 1.28,
+    envMapIntensity: 0.42,
     toneMapped: false,
   });
   magma.onBeforeCompile = (shader) => {
-    injectBaseVertex(shader);
+    injectBaseVertex(shader, uniforms);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         `#if defined( USE_COLOR )
-          // Dark charred volcanic crust plates with full voxel crevice AO
-          float rockN = fbm3(vVoxelPos * 1.4);
-          diffuseColor.rgb = vec3(0.09 + rockN * 0.08, 0.08 + rockN * 0.07, 0.085 + rockN * 0.07) * vVoxelAO;
+          // Dark charred volcanic crust plates with full voxel crevice AO + bevel catch
+          float rockN = fbm3(vVoxelPos * 1.3);
+          float bevelEdge = calcVoxelEdgeFactor(vVoxelPos, vVoxelFaceNormal, 0.09);
+          diffuseColor.rgb = (vec3(0.10 + rockN * 0.09, 0.085 + rockN * 0.075, 0.095 + rockN * 0.08) + vec3(0.03) * bevelEdge) * vVoxelAO;
         #endif`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, 0.08, 0.26);`,
+        normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, 0.09, 0.32);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         {
           float viewDist = length(vWorldViewPos);
-          // Smoothly blend from fine per-voxel cracks up close to broad continental lava rivers from orbit (eliminates TV-static aliasing!)
+          // Smoothly blend from fine per-voxel cracks up close to broad continental lava rivers from orbit
           float farBlend = smoothstep(38.0, 145.0, viewDist);
 
           vec3 warp = vec3(fbm3(vVoxelPos * 1.4), fbm3(vVoxelPos * 1.4 + 7.3), fbm3(vVoxelPos * 1.4 + 13.7));
           vec3 vorFine = voronoi3(vVoxelPos * 0.95 + (warp - 0.5) * 0.35);
           float crackFine = 1.0 - smoothstep(0.03, 0.17, vorFine.y);
           float hotFine = 1.0 - smoothstep(0.0, 0.07, vorFine.y);
+          float haloFine = 1.0 - smoothstep(0.12, 0.36, vorFine.y);
 
           vec3 warpMacro = vec3(fbm3(vVoxelPos * 0.16), fbm3(vVoxelPos * 0.16 + 5.1), fbm3(vVoxelPos * 0.16 + 9.4));
           vec3 vorMacro = voronoi3(vVoxelPos * 0.14 + (warpMacro - 0.5) * 0.45);
           float crackMacro = 1.0 - smoothstep(0.04, 0.22, vorMacro.y);
           float hotMacro = 1.0 - smoothstep(0.0, 0.09, vorMacro.y);
+          float haloMacro = 1.0 - smoothstep(0.14, 0.38, vorMacro.y);
 
           float crack = mix(crackFine, crackMacro, farBlend);
           float hotCenter = mix(hotFine, hotMacro, farBlend);
-          // Subtle ambient magma glow on broad convective patches when viewed from far orbit
+          float emberHalo = mix(haloFine, haloMacro, farBlend);
           float plateGlow = fbm3(vVoxelPos * 0.09) * 0.28 * farBlend;
 
           vec3 lavaHue = mix(vColor.rgb, vec3(1.0, 0.94, 0.65), hotCenter * 0.72);
-          totalEmissiveRadiance *= lavaHue * (crack * 1.28 + hotCenter * 0.62 + plateGlow);
+          vec3 rimGlow = calcStylizedRim(normal, vViewPosition, vVoxelFaceNormal, vVoxelAO, 0.14);
+          totalEmissiveRadiance = totalEmissiveRadiance * lavaHue * (crack * 1.25 + hotCenter * 0.62 + emberHalo * 0.22 + plateGlow) + rimGlow;
         }`,
       );
   };
+  magma.customProgramCacheKey = () => 'astrovox-magma-v2';
 
-  // 4. ORE-IN-ROCK (3D Dark Volcanic Stone Studded with Embedded Glowing Crystal Pockets!)
+  // 4. ORE-IN-ROCK (Stylized Dark Slate Studded with Embedded Glowing Crystal Pockets!)
   const oreRock = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.06,
+    roughness: 0.82,
+    metalness: 0.08,
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 1.2,
-    envMapIntensity: 0.22,
+    emissiveIntensity: 1.22,
+    envMapIntensity: 0.48,
     toneMapped: false,
   });
   oreRock.onBeforeCompile = (shader) => {
-    injectBaseVertex(shader);
+    injectBaseVertex(shader, uniforms);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         `#if defined( USE_COLOR )
-          float rNoise = fbm3(vVoxelPos * 1.5);
-          diffuseColor.rgb = vec3(0.11 + rNoise * 0.11, 0.12 + rNoise * 0.11, 0.14 + rNoise * 0.12) * vVoxelAO;
+          float rNoise = fbm3(vVoxelPos * 1.35);
+          float bevelEdge = calcVoxelEdgeFactor(vVoxelPos, vVoxelFaceNormal, 0.09);
+          vec3 hostRock = vec3(0.12 + rNoise * 0.11, 0.13 + rNoise * 0.11, 0.16 + rNoise * 0.12);
+          hostRock += vec3(0.035, 0.038, 0.045) * bevelEdge * smoothstep(0.6, 0.95, vVoxelAO);
+          diffuseColor.rgb = hostRock * vVoxelAO;
         #endif`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, 0.08, 0.26);`,
+        normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, 0.09, 0.34);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -301,43 +396,45 @@ export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE
         {
           vec3 warp = vec3(noise3(vVoxelPos * 2.5), noise3(vVoxelPos * 2.5 + 5.1), noise3(vVoxelPos * 2.5 + 9.4));
           vec3 vor = voronoi3(vVoxelPos * 1.45 + (warp - 0.5) * 0.28);
-          // Isolated glowing mineral pockets nestled inside dark stone cells
           float hasOre = step(0.32, vor.z);
           float pocket = hasOre * (1.0 - smoothstep(0.16, 0.34, vor.x));
           float coreHot = hasOre * (1.0 - smoothstep(0.0, 0.16, vor.x));
-          vec3 oreGlow = mix(vColor.rgb, vec3(0.92, 1.0, 1.0), coreHot * 0.55);
-          totalEmissiveRadiance *= oreGlow * (pocket * 1.25 + coreHot * 0.65);
+          float rimBounce = hasOre * (1.0 - smoothstep(0.28, 0.52, vor.x)) * 0.22;
+          vec3 oreGlow = mix(vColor.rgb, vec3(0.94, 1.0, 1.0), coreHot * 0.55);
+          vec3 rim = calcStylizedRim(normal, vViewPosition, vVoxelFaceNormal, vVoxelAO, 0.20);
+          totalEmissiveRadiance = totalEmissiveRadiance * oreGlow * (pocket * 1.25 + coreHot * 0.65 + rimBounce) + rim;
         }`,
       );
   };
+  oreRock.customProgramCacheKey = () => 'astrovox-orerock-v2';
 
-  // 5. VOLUMETRIC AMETHYST CRYSTAL (4-Step 3D Interior Raymarching + Glass Fresnel Rim!)
+  // 5. VOLUMETRIC AMETHYST CRYSTAL (4-Step 3D Interior Raymarching + Crisp Candy Clearcoat!)
   const crystal = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.18,
+    roughness: 0.14,
     metalness: 0.04,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.16,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.12,
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.92,
-    envMapIntensity: 0.85,
+    emissiveIntensity: 0.95,
+    envMapIntensity: 1.15,
     toneMapped: false,
   });
   crystal.onBeforeCompile = (shader) => {
-    injectBaseVertex(shader);
+    injectBaseVertex(shader, uniforms);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         {
           // Rich deep jewel surface tint so interior glowing planes stand out with high contrast
-          diffuseColor.rgb *= 0.42;
+          diffuseColor.rgb *= 0.44;
         }`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, 0.1, 0.38);`,
+        normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, 0.11, 0.42);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -345,7 +442,8 @@ export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE
         {
           vec3 rayDir = -normalize(vWorldViewPos);
           vec3 viewDir = normalize(vViewPosition);
-          float fresnel = pow(1.0 - clamp(abs(dot(normalize(vNormal), viewDir)), 0.0, 1.0), 2.4);
+          float fresnel = pow(1.0 - clamp(abs(dot(normalize(vNormal), viewDir)), 0.0, 1.0), 2.3);
+          float bevelEdge = calcVoxelEdgeFactor(vVoxelPos, vVoxelFaceNormal, 0.10);
 
           // 4-step 3D volumetric raymarch INSIDE the crystal block!
           float innerAccum = 0.0;
@@ -355,7 +453,6 @@ export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE
             vec3 sp = vVoxelPos + rayDir * d;
             vec3 cv = voronoi3(sp * 1.55);
             float cloud = fbm3(sp * 1.4);
-            // Bright crystalline internal fracture planes + glowing nebula heart
             float plane = 1.0 - smoothstep(0.0, 0.14, cv.y);
             float weight = 1.0 - float(stepIdx) * 0.17;
             innerAccum += pow(cloud, 1.6) * weight;
@@ -363,39 +460,40 @@ export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE
           }
 
           vec3 deepHue = vColor.rgb;
-          vec3 hotCore = mix(vColor.rgb, vec3(1.0, 0.95, 1.0), 0.62);
-          vec3 volColor = deepHue * (0.28 + innerAccum * 0.72) + hotCore * (facetAccum * 0.55 + fresnel * 0.48);
+          vec3 hotCore = mix(vColor.rgb, vec3(1.0, 0.96, 1.0), 0.65);
+          vec3 volColor = deepHue * (0.28 + innerAccum * 0.72) + hotCore * (facetAccum * 0.55 + fresnel * 0.54 + bevelEdge * 0.18);
           totalEmissiveRadiance *= volColor;
         }`,
       );
   };
+  crystal.customProgramCacheKey = () => 'astrovox-crystal-v2';
 
   // 6. VOLUMETRIC STARRY EMERALD GEM (4-Step 3D Interior Nebula + Suspended 3D Starlight!)
   const gem = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.16,
+    roughness: 0.12,
     metalness: 0.05,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.14,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.10,
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.95,
-    envMapIntensity: 0.85,
+    emissiveIntensity: 0.98,
+    envMapIntensity: 1.2,
     toneMapped: false,
   });
   gem.onBeforeCompile = (shader) => {
-    injectBaseVertex(shader);
+    injectBaseVertex(shader, uniforms);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         {
-          diffuseColor.rgb *= 0.36;
+          diffuseColor.rgb *= 0.38;
         }`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, 0.1, 0.38);`,
+        normal = applyVoxelBevel(normal, vVoxelPos, vVoxelFaceNormal, 0.11, 0.42);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -403,7 +501,8 @@ export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE
         {
           vec3 rayDir = -normalize(vWorldViewPos);
           vec3 viewDir = normalize(vViewPosition);
-          float fresnel = pow(1.0 - clamp(abs(dot(normalize(vNormal), viewDir)), 0.0, 1.0), 2.5);
+          float fresnel = pow(1.0 - clamp(abs(dot(normalize(vNormal), viewDir)), 0.0, 1.0), 2.4);
+          float bevelEdge = calcVoxelEdgeFactor(vVoxelPos, vVoxelFaceNormal, 0.10);
 
           // 4-step 3D volumetric raymarch for cosmic emerald clouds + 3D suspended starlight dust
           float nebAccum = 0.0;
@@ -413,7 +512,6 @@ export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE
             vec3 sp = vVoxelPos + rayDir * d;
             float neb = fbm3(sp * 1.35);
             vec3 sv = voronoi3(sp * 5.2);
-            // Crisp suspended 3D starlight specks deep inside the emerald
             float star = step(0.68, sv.z) * (1.0 - smoothstep(0.02, 0.14, sv.x));
             float weight = 1.0 - float(stepIdx) * 0.16;
             nebAccum += pow(neb, 1.8) * weight;
@@ -421,12 +519,16 @@ export function createProceduralVoxelMaterials(): Record<VoxelShaderGroup, THREE
           }
 
           vec3 gemHue = vColor.rgb;
-          vec3 mintCore = mix(vColor.rgb, vec3(0.88, 1.0, 0.95), 0.7);
-          vec3 volColor = gemHue * (0.26 + nebAccum * 0.85) + mintCore * (starAccum * 0.95 + fresnel * 0.45);
+          vec3 mintCore = mix(vColor.rgb, vec3(0.88, 1.0, 0.95), 0.72);
+          vec3 volColor = gemHue * (0.26 + nebAccum * 0.85) + mintCore * (starAccum * 0.95 + fresnel * 0.52 + bevelEdge * 0.18);
           totalEmissiveRadiance *= volColor;
         }`,
       );
   };
+  gem.customProgramCacheKey = () => 'astrovox-gem-v2';
 
-  return { stone, metal, magma, oreRock, crystal, gem };
+  return {
+    materials: { stone, metal, magma, oreRock, crystal, gem },
+    uniforms,
+  };
 }

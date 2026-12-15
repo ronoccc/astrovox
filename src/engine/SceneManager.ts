@@ -53,8 +53,15 @@ export class SceneManager {
 
   private readonly keyLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
+  private readonly rimLight: THREE.DirectionalLight;
   private readonly coreLight: THREE.PointLight;
+  private readonly impactLight: THREE.PointLight;
   private readonly ambientLight: THREE.HemisphereLight;
+  private readonly keySunDir = new THREE.Vector3(0.58, 0.72, 0.56).normalize();
+  private readonly skyDome: THREE.Mesh;
+  private readonly skyUniforms = {
+    uAccentColor: { value: new THREE.Color(0x6c8cff) },
+  };
   private coreGlowSprite: THREE.Sprite;
   private coreHaloRing: THREE.Mesh;
   private scaleReferenceMesh: THREE.Mesh;
@@ -172,29 +179,29 @@ export class SceneManager {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
     this.renderer.setSize(w, h);
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
     container.appendChild(this.renderer.domElement);
 
-    // Procedural Space Rim-Light Environment Map so PBR rock ridges & clearcoat crystals catch specular glints
+    // Stylized Studio-Space Environment Map so beveled rock, brushed metal, crystals & ships catch lush glints
     this.scene.environment = this.createSpaceEnvMap();
 
-    // Post-processing pipeline: Render -> Ground Truth Ambient Occlusion (GTAO) -> Subtle HDR Bloom -> Output
+    // Post-processing pipeline: Render -> Ground Truth Ambient Occlusion (GTAO) -> Soft Stylized Bloom -> Output
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
     this.gtaoPass = new GTAOPass(this.scene, this.camera, w, h);
     this.gtaoPass.output = GTAOPass.OUTPUT.Default;
-    this.gtaoPass.blendIntensity = 0.72;
+    this.gtaoPass.blendIntensity = 0.84;
     this.gtaoPass.updateGtaoMaterial({
       radius: 1.6,
-      distanceExponent: 1.4,
-      thickness: 1.5,
-      scale: 1.1,
-      samples: isMobile ? 6 : 12,
+      distanceExponent: 1.35,
+      thickness: 1.85,
+      scale: 1.28,
+      samples: isMobile ? 8 : 16,
     });
     this.gtaoPass.updatePdMaterial({
       lumaPhi: 10,
@@ -203,34 +210,46 @@ export class SceneManager {
       radius: 8,
       radiusExponent: 2,
       rings: 2,
-      samples: isMobile ? 6 : 12,
+      samples: isMobile ? 8 : 14,
     });
     this.composer.addPass(this.gtaoPass);
 
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.32, 1.05);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.42, 0.96);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    // Lighting
-    this.ambientLight = new THREE.HemisphereLight(0xb8d4ff, 0x1a1e36, 0.9);
+    // Stylized Three-Point Cinematic Lighting Rig (Warm Sun Key + Cool Twilight Fill + Atmosphere Rim)
+    this.ambientLight = new THREE.HemisphereLight(0x8ab8ff, 0x1a1f3d, 0.62);
     this.scene.add(this.ambientLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff5e4, 1.55);
-    this.keyLight.position.set(80, 120, 90);
+    this.keyLight = new THREE.DirectionalLight(0xfff2d6, 2.65);
+    this.keyLight.position.copy(this.keySunDir).multiplyScalar(110);
     this.keyLight.castShadow = true;
     const shadowSize = isMobile ? 1024 : 2048;
     this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
-    this.keyLight.shadow.bias = -0.0005;
-    this.keyLight.shadow.normalBias = 0.04;
+    this.keyLight.shadow.bias = -0.00035;
+    this.keyLight.shadow.normalBias = 0.045;
     this.scene.add(this.keyLight);
 
-    this.fillLight = new THREE.DirectionalLight(0x5288ff, 0.55);
-    this.fillLight.position.set(-90, -50, -70);
+    this.fillLight = new THREE.DirectionalLight(0x4c7ef3, 0.65);
+    this.fillLight.position.set(-90, -55, -70);
     this.scene.add(this.fillLight);
 
-    this.coreLight = new THREE.PointLight(0xff4d88, 6, 120, 1.4);
+    this.rimLight = new THREE.DirectionalLight(0x6c8cff, 1.15);
+    this.rimLight.position.set(-85, 68, -105);
+    this.scene.add(this.rimLight);
+
+    this.coreLight = new THREE.PointLight(0xff4d88, 7.5, 120, 1.35);
     this.coreLight.position.set(0, 0, 0);
     this.scene.add(this.coreLight);
+
+    // Dynamic mining impact bounce light that illuminates carved voxel crevices in real time
+    this.impactLight = new THREE.PointLight(0x38bdf8, 0, 16, 1.5);
+    this.scene.add(this.impactLight);
+
+    // Subtle stylized deep-space twilight sky dome behind the starfield
+    this.skyDome = this.createSpaceSkyDome();
+    this.scene.add(this.skyDome);
 
     // Procedural subtle core heartbeat glow + stepped voxel core energy halo
     this.coreGlowSprite = this.createCoreGlowSprite();
@@ -454,6 +473,8 @@ export class SceneManager {
       metalness: 0.1,
     });
     const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     mesh.visible = false;
     return mesh;
   }
@@ -531,30 +552,85 @@ export class SceneManager {
     return { horizon, disk, ring };
   }
 
+  private createSpaceSkyDome(): THREE.Mesh {
+    const geo = new THREE.SphereGeometry(2400, 32, 20);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.skyUniforms,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uAccentColor;
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+          // Linear-space deep cosmos values (sRGB ~ #03050d to #0a1024)
+          vec3 nadir = vec3(0.0012, 0.0016, 0.0045);
+          vec3 horizon = vec3(0.0045, 0.0068, 0.0165);
+          vec3 zenith = vec3(0.0010, 0.0020, 0.0060);
+          vec3 col = mix(nadir, horizon, smoothstep(0.0, 0.5, h));
+          col = mix(col, zenith, smoothstep(0.5, 1.0, h));
+
+          // Subtle deep-space nebula band tinted by the current celestial body
+          float band = exp(-pow(d.y * 1.55 - d.x * 0.55 + d.z * 0.35, 2.0) * 5.8);
+          float swirl = 0.5 + 0.5 * sin(d.x * 4.2 + d.z * 3.1) * cos(d.y * 3.6 - d.x * 2.4);
+          vec3 nebulaTint = mix(vec3(0.014, 0.008, 0.032), uAccentColor * 0.032, 0.65);
+          col += nebulaTint * band * (0.35 + 0.65 * swirl);
+
+          // Faint warm solar scatter toward the key sun
+          vec3 sunDir = normalize(vec3(0.58, 0.72, 0.56));
+          float sunGlow = pow(max(dot(d, sunDir), 0.0), 18.0);
+          col += vec3(0.032, 0.022, 0.012) * sunGlow;
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    return new THREE.Mesh(geo, mat);
+  }
+
   private createSpaceEnvMap(): THREE.Texture {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 128;
+    canvas.width = 512;
+    canvas.height = 256;
     const ctx = canvas.getContext('2d')!;
 
-    const bg = ctx.createLinearGradient(0, 0, 0, 128);
-    bg.addColorStop(0, '#1e2c54');
-    bg.addColorStop(0.5, '#0c1224');
-    bg.addColorStop(1, '#1a1228');
+    // Rich twilight studio-space hemisphere gradient
+    const bg = ctx.createLinearGradient(0, 0, 0, 256);
+    bg.addColorStop(0, '#2a4178');
+    bg.addColorStop(0.38, '#17254a');
+    bg.addColorStop(0.55, '#0e162e');
+    bg.addColorStop(0.78, '#1f1838');
+    bg.addColorStop(1, '#2a1d3d');
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillRect(0, 0, 512, 256);
 
     const drawLight = (x: number, y: number, r: number, color: string) => {
       const g = ctx.createRadialGradient(x, y, 1, x, y, r);
       g.addColorStop(0, color);
+      g.addColorStop(0.45, color.replace(/[\d.]+\)$/, '0.35)'));
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.fillRect(x - r, y - r, r * 2, r * 2);
     };
 
-    drawLight(64, 34, 42, 'rgba(255, 245, 224, 0.95)');
-    drawLight(196, 48, 36, 'rgba(120, 195, 255, 0.85)');
-    drawLight(132, 94, 34, 'rgba(210, 130, 255, 0.65)');
+    // Crisp warm solar key highlight (drives clean specular glints on beveled rock & metal)
+    drawLight(126, 62, 72, 'rgba(255, 246, 224, 1.0)');
+    drawLight(126, 62, 22, 'rgba(255, 255, 248, 1.0)');
+    // Cool azure sky bounce lobe
+    drawLight(385, 86, 86, 'rgba(118, 198, 255, 0.92)');
+    // Soft violet-magenta cosmic rim accent
+    drawLight(270, 178, 76, 'rgba(205, 132, 255, 0.72)');
+    // Warm amber underside fill accent
+    drawLight(95, 195, 58, 'rgba(255, 175, 110, 0.48)');
 
     const equirect = new THREE.CanvasTexture(canvas);
     equirect.mapping = THREE.EquirectangularReflectionMapping;
@@ -703,20 +779,26 @@ export class SceneManager {
     (this.coreHaloRing.material as THREE.MeshBasicMaterial).color.setHex(body.coreGlowColor);
     this.coreHaloRing.scale.setScalar(Math.max(0.75, body.coreRadius * 0.85));
     this.ambientLight.groundColor.setHex(body.ambientTint);
+    this.rimLight.color.setHex(body.atmosphereColor);
+    this.skyUniforms.uAccentColor.value.setHex(body.atmosphereColor);
+    this.world.setBodyLighting(body.atmosphereColor, body.ambientTint, this.keySunDir);
 
-    // Fit real-time PCF shadow frustum snugly around current celestial body for crisp stepped voxel shadows
-    const shadowSpan = Math.max(12, this.world.boundRadius * 1.25);
+    // Position key sun dynamically outside the celestial body and fit a razor-tight PCF shadow frustum
+    const shadowSpan = Math.max(8.5, this.world.boundRadius * 1.18);
+    const lightDist = Math.max(55, this.world.boundRadius * 3.4);
+    this.keyLight.position.copy(this.keySunDir).multiplyScalar(lightDist);
     this.keyLight.shadow.camera.left = -shadowSpan;
     this.keyLight.shadow.camera.right = shadowSpan;
     this.keyLight.shadow.camera.top = shadowSpan;
     this.keyLight.shadow.camera.bottom = -shadowSpan;
-    this.keyLight.shadow.camera.near = 10;
-    this.keyLight.shadow.camera.far = Math.max(320, shadowSpan * 6);
+    this.keyLight.shadow.camera.near = Math.max(1, lightDist - shadowSpan * 1.45);
+    this.keyLight.shadow.camera.far = lightDist + shadowSpan * 1.45;
+    this.keyLight.shadow.normalBias = Math.max(0.035, Math.min(0.28, shadowSpan * 0.0022));
     this.keyLight.shadow.camera.updateProjectionMatrix();
 
-    // Scale GTAO radius gently with celestial body size so crevices stay deep on both meteoroids and stars
+    // Scale GTAO radius smoothly with celestial body size so voxel steps & carved craters have plush contact shadows
     this.gtaoPass.updateGtaoMaterial({
-      radius: Math.max(1.4, Math.min(8.0, body.radius * 0.18)),
+      radius: Math.max(1.25, Math.min(7.5, body.radius * 0.2)),
     });
 
     // Position true 1:1 Tier-1 Pebble-7 reference sphere beside Tier 2+ bodies so scale jumps feel monumental!
@@ -1585,6 +1667,7 @@ export class SceneManager {
     audioManager.setBeamActive(active);
     if (!active || !hit) {
       this.beamGroup.visible = false;
+      this.impactLight.intensity = 0;
       return;
     }
 
@@ -1649,6 +1732,12 @@ export class SceneManager {
     this.impactCore.position.copy(end);
     this.impactCore.rotation.set(-now * 0.009, now * 0.007, now * 0.004);
     this.impactCore.scale.setScalar(beamStep);
+
+    // Dynamic mining impact bounce light illuminating nearby voxel faces & carved crevices
+    this.impactLight.color.setHex(beamHex);
+    this.impactLight.position.copy(end).addScaledVector(hit.normal, 0.75);
+    this.impactLight.distance = Math.max(12, this.world.boundRadius * 0.65);
+    this.impactLight.intensity = (4.5 + heat * 3.5) * pulse;
   }
 
   private syncTelemetry(): void {
@@ -1698,7 +1787,7 @@ export class SceneManager {
       this.activeEventTimer -= dt;
       if (this.activeEventTimer <= 0) {
         this.store.setActiveEvent(null);
-        this.keyLight.color.setHex(0xfff5e4);
+        this.keyLight.color.setHex(0xfff2d6);
       } else if (this.store.activeEvent) {
         this.store.activeEvent.remaining = this.activeEventTimer;
       }
@@ -2176,6 +2265,8 @@ export class SceneManager {
     this.particles.dispose();
     this.drones.dispose();
     this.mothership.dispose();
+    this.skyDome.geometry.dispose();
+    (this.skyDome.material as THREE.Material).dispose();
     this.gtaoPass.dispose();
     this.composer.dispose();
     this.renderer.dispose();
