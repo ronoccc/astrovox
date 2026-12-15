@@ -8,6 +8,8 @@ import {
   Gem,
   Globe,
   Hammer,
+  Maximize2,
+  Minimize2,
   RefreshCw,
   RotateCw,
   Settings,
@@ -34,9 +36,12 @@ interface Props {
   store: GameStore;
   autoRotate: boolean;
   muted: boolean;
+  isFullscreen: boolean;
+  canFullscreen: boolean;
   onToggleAutoRotate: () => void;
   onResetCamera: () => void;
   onToggleMute: () => void;
+  onToggleFullscreen: () => void;
   onTriggerXRay: () => void;
   onTriggerSuperWeapon: (kind: 'solar_lance' | 'antimatter_bomb' | 'swarm_frenzy') => void;
   onTriggerBlackHole: () => void;
@@ -47,9 +52,12 @@ export const HudOverlay: React.FC<Props> = ({
   store,
   autoRotate,
   muted,
+  isFullscreen,
+  canFullscreen,
   onToggleAutoRotate,
   onResetCamera,
   onToggleMute,
+  onToggleFullscreen,
   onTriggerXRay,
   onTriggerSuperWeapon,
   onTriggerBlackHole,
@@ -180,28 +188,49 @@ export const HudOverlay: React.FC<Props> = ({
 
         {/* Center Core & Excavation Progress */}
         <div className="glass-panel hud-center-top">
-          <div className="bar-block" title="Core shatters automatically when reduced to 20% or less">
-            <div className="bar-header">
-              <span style={{ color: '#ff3d8b', fontWeight: 700 }}>
-                {tel.coreShattered ? 'CORE SHATTERED ✓' : 'PLANETARY CORE'}
-              </span>
-              <span>{tel.coreShattered ? '0%' : `${corePct.toFixed(0)}% (Shatters ≤20%)`}</span>
+          <div className="bar-grid">
+            <div className="bar-block" title="Core shatters automatically when reduced to 20% or less">
+              <div className="bar-header">
+                <span style={{ color: '#ff3d8b', fontWeight: 700 }}>
+                  {tel.coreShattered ? (
+                    'CORE ✓'
+                  ) : (
+                    <>
+                      <span className="hud-label-full">PLANETARY CORE</span>
+                      <span className="hud-label-short">CORE</span>
+                    </>
+                  )}
+                </span>
+                <span>
+                  {tel.coreShattered ? (
+                    '0%'
+                  ) : (
+                    <>
+                      {corePct.toFixed(0)}%
+                      <span className="hud-label-full"> (Shatters ≤20%)</span>
+                    </>
+                  )}
+                </span>
+              </div>
+              <div className="bar-track">
+                <div
+                  className="bar-fill core"
+                  style={{ width: `${tel.coreShattered ? 0 : corePct}%` }}
+                />
+              </div>
             </div>
-            <div className="bar-track">
-              <div
-                className="bar-fill core"
-                style={{ width: `${tel.coreShattered ? 0 : corePct}%` }}
-              />
-            </div>
-          </div>
 
-          <div className="bar-block">
-            <div className="bar-header">
-              <span style={{ color: '#7dd3fc' }}>EXCAVATION</span>
-              <span>{excavationPct}%</span>
-            </div>
-            <div className="bar-track">
-              <div className="bar-fill excavation" style={{ width: `${excavationPct}%` }} />
+            <div className="bar-block">
+              <div className="bar-header">
+                <span style={{ color: '#7dd3fc' }}>
+                  <span className="hud-label-full">EXCAVATION</span>
+                  <span className="hud-label-short">MINED</span>
+                </span>
+                <span>{excavationPct}%</span>
+              </div>
+              <div className="bar-track">
+                <div className="bar-fill excavation" style={{ width: `${excavationPct}%` }} />
+              </div>
             </div>
           </div>
 
@@ -347,7 +376,10 @@ export const HudOverlay: React.FC<Props> = ({
                     onClick={() => onTriggerSuperWeapon('solar_lance')}
                     title="Pierce straight through the planet (50% Overdrive • Key 1)"
                   >
-                    <Zap size={13} /> Solar Lance <span className="overdrive-key-hint">[1]</span>
+                    <Zap size={13} />
+                    <span className="hud-label-full">Solar Lance</span>
+                    <span className="hud-label-short">Lance</span>
+                    <span className="overdrive-key-hint">[1]</span>
                   </button>
                   <button
                     className={`overdrive-btn ${charge >= 75 ? 'ready' : ''}`}
@@ -355,7 +387,10 @@ export const HudOverlay: React.FC<Props> = ({
                     onClick={() => onTriggerSuperWeapon('antimatter_bomb')}
                     title="Detonate massive antimatter crater (75% Overdrive • Key 2)"
                   >
-                    <Bomb size={13} /> Antimatter <span className="overdrive-key-hint">[2]</span>
+                    <Bomb size={13} />
+                    <span className="hud-label-full">Antimatter</span>
+                    <span className="hud-label-short">Bomb</span>
+                    <span className="overdrive-key-hint">[2]</span>
                   </button>
                   <button
                     className={`overdrive-btn ${charge >= 100 ? 'ready' : ''}`}
@@ -407,9 +442,11 @@ export const HudOverlay: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="mobile-controls-hint">
-            Tap/Hold Planet: Mine • Drag Space: Orbit • Pinch: Zoom
-          </div>
+          {state.totalVoxelsMined === 0 && (
+            <div className="mobile-controls-hint">
+              Tap/Hold Planet: Mine • Drag Space: Orbit • Pinch: Zoom
+            </div>
+          )}
 
           {unlocked.skillTree && (
             <div className="glass-panel action-dock">
@@ -493,6 +530,15 @@ export const HudOverlay: React.FC<Props> = ({
             >
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
+            {canFullscreen && (
+              <button
+                className={`icon-btn ${isFullscreen ? 'active' : ''}`}
+                onClick={onToggleFullscreen}
+                title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              >
+                {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              </button>
+            )}
             <button
               className="icon-btn"
               onClick={() => onOpenModal('settings')}

@@ -20,7 +20,32 @@ export const App: React.FC = () => {
   const [activeModal, setActiveModal] = useState<HudModalKind | null>(null);
   const [autoRotate, setAutoRotate] = useState(true);
   const [muted, setMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [popups, setPopups] = useState<FloatingPopup[]>([]);
+
+  const canFullscreen =
+    typeof document !== 'undefined' &&
+    Boolean(
+      document.fullscreenEnabled ||
+        (document as unknown as { webkitFullscreenEnabled?: boolean }).webkitFullscreenEnabled ||
+        document.documentElement.requestFullscreen ||
+        (document.documentElement as unknown as { webkitRequestFullscreen?: () => Promise<void> })
+          .webkitRequestFullscreen,
+    );
+
+  useEffect(() => {
+    const syncFs = () => {
+      const doc = document as unknown as { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    syncFs();
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+    };
+  }, []);
 
   useEffect(() => {
     const unsub = store.subscribe(() => setTick((t) => t + 1));
@@ -75,6 +100,29 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleToggleFullscreen = () => {
+    const doc = document as unknown as {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void>;
+    };
+    const root = document.documentElement as unknown as {
+      requestFullscreen?: () => Promise<void>;
+      webkitRequestFullscreen?: () => Promise<void>;
+    };
+    const active = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+    if (active) {
+      if (document.exitFullscreen) {
+        void document.exitFullscreen().catch(() => {});
+      } else if (doc.webkitExitFullscreen) {
+        void doc.webkitExitFullscreen();
+      }
+    } else if (root.requestFullscreen) {
+      void root.requestFullscreen().catch(() => {});
+    } else if (root.webkitRequestFullscreen) {
+      void root.webkitRequestFullscreen();
+    }
+  };
+
   return (
     <div className="app-root">
       {/* Full-bleed 3D Three.js Voxel Canvas */}
@@ -98,9 +146,12 @@ export const App: React.FC = () => {
         store={store}
         autoRotate={autoRotate}
         muted={muted}
+        isFullscreen={isFullscreen}
+        canFullscreen={canFullscreen}
         onToggleAutoRotate={handleToggleAutoRotate}
         onResetCamera={() => sceneRef.current?.resetCamera()}
         onToggleMute={handleToggleMute}
+        onToggleFullscreen={handleToggleFullscreen}
         onTriggerXRay={() => sceneRef.current?.triggerXRayPulse()}
         onTriggerSuperWeapon={(k) => sceneRef.current?.triggerSuperWeapon(k)}
         onTriggerBlackHole={() => sceneRef.current?.triggerBlackHoleCollapse()}

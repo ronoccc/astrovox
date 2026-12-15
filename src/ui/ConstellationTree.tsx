@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Compass, Minus, Plus, Sparkles, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Compass, Minus, Plus, Sparkles, X } from 'lucide-react';
 import { audioManager } from '../game/AudioManager';
 import { formatNumber, GameStore } from '../game/GameStore';
 import {
@@ -34,16 +34,23 @@ const BRANCH_CENTERS: Record<SkillBranch, { x: number; y: number }> = {
   supernova: { x: 0, y: -350 },
 };
 
+const getDefaultZoom = () =>
+  typeof window !== 'undefined' && window.innerWidth <= 900 ? 1.25 : 0.82;
+
 export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
   const state = store.getState();
   const stats = store.getStats();
 
-  const [pan, setPan] = useState({ x: 0, y: 20 });
-  const [zoom, setZoom] = useState(0.72);
+  const [pan, setPan] = useState({ x: 0, y: 10 });
+  const [zoom, setZoom] = useState(getDefaultZoom);
   const [selectedId, setSelectedId] = useState<string>('genesis');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const pinchRef = useRef<{ startDist: number; startZoom: number }>({ startDist: 0, startZoom: 0.72 });
+  const pinchRef = useRef<{ startDist: number; startZoom: number }>({
+    startDist: 0,
+    startZoom: getDefaultZoom(),
+  });
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -105,7 +112,7 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (pinchRef.current.startDist > 8 && dist > 8) {
         const nextZoom = pinchRef.current.startZoom * (dist / pinchRef.current.startDist);
-        setZoom(Math.max(0.42, Math.min(1.65, nextZoom)));
+        setZoom(Math.max(0.42, Math.min(2.4, nextZoom)));
       }
       return;
     }
@@ -130,7 +137,7 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.1 : 0.91;
-    setZoom((z) => Math.max(0.45, Math.min(1.65, z * factor)));
+    setZoom((z) => Math.max(0.45, Math.min(2.4, z * factor)));
   };
 
   const focusBranch = (branch: SkillBranch) => {
@@ -145,38 +152,43 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop constellation-backdrop" onClick={onClose}>
       <div className="modal-shell constellation-shell" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header" style={{ flexWrap: 'wrap', gap: 10 }}>
-          <div className="modal-title">
-            <Sparkles size={19} color="#38bdf8" />
-            <span>Constellation Skill Tree</span>
+        <div className="modal-header constellation-header">
+          <div className="modal-title constellation-title">
+            <Sparkles size={17} color="#38bdf8" />
+            <span className="hud-label-full">Constellation Skill Tree</span>
+            <span className="hud-label-short">Skills</span>
             <span className="modal-subtitle">
               Drag to pan • Scroll to zoom • Click a star to upgrade
             </span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="constellation-header-right">
             <div className="modal-currency-bar">
               <span className="modal-currency-pill" style={{ color: '#38bdf8' }}>
-                ● {formatNumber(state.credits)} Credits
+                ● {formatNumber(state.credits)}
+                <span className="currency-pill-word"> Credits</span>
               </span>
               {(state.coreShards > 0 || state.crackedBodyIds.length > 0) && (
                 <span className="modal-currency-pill" style={{ color: '#ff3d8b' }}>
-                  ● {formatNumber(state.coreShards)} Shards
+                  ● {formatNumber(state.coreShards)}
+                  <span className="currency-pill-word"> Shards</span>
                 </span>
               )}
               {(state.starlight > 0 || state.unlockedBodyIds.includes('halley-x')) && (
                 <span className="modal-currency-pill" style={{ color: '#c084fc' }}>
-                  ★ {formatNumber(state.starlight)} Starlight
+                  ★ {formatNumber(state.starlight)}
+                  <span className="currency-pill-word"> Starlight</span>
                 </span>
               )}
               {(state.astralEssence > 0 || state.supernovaCount > 0 || store.canPrestige()) && (
                 <span className="modal-currency-pill" style={{ color: '#fde047' }}>
-                  ☀ {formatNumber(state.astralEssence)} Astral
+                  ☀ {formatNumber(state.astralEssence)}
+                  <span className="currency-pill-word"> Astral</span>
                 </span>
               )}
             </div>
-            <button className="icon-btn" onClick={onClose} title="Close">
+            <button className="icon-btn constellation-close-btn" onClick={onClose} title="Close">
               <X size={18} />
             </button>
           </div>
@@ -228,7 +240,7 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
             <div className="zoom-controls">
               <button
                 className="icon-btn"
-                onClick={() => setZoom((z) => Math.min(1.65, z * 1.18))}
+                onClick={() => setZoom((z) => Math.min(2.4, z * 1.18))}
                 title="Zoom In"
               >
                 <Plus size={16} />
@@ -243,8 +255,8 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
               <button
                 className="icon-btn"
                 onClick={() => {
-                  setPan({ x: 0, y: 20 });
-                  setZoom(0.72);
+                  setPan({ x: 0, y: 10 });
+                  setZoom(getDefaultZoom());
                 }}
                 title="Center Constellation"
               >
@@ -427,9 +439,9 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
             </svg>
           </div>
 
-          {/* Right-Side Node Inspector */}
-          <div className="constellation-inspector">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {/* Right-Side / Collapsible Bottom Node Inspector */}
+          <div className={`constellation-inspector ${detailsExpanded ? 'expanded' : 'compact'}`}>
+            <div className="inspector-top-group">
               <div className="node-detail-header">
                 <div
                   className="node-detail-icon"
@@ -441,93 +453,89 @@ export const ConstellationTree: React.FC<Props> = ({ store, onClose }) => {
                 >
                   {activeNode.icon}
                 </div>
-                <div>
-                  <div
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.08em',
-                      color: BRANCH_META[activeNode.branch].color,
-                    }}
-                  >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="node-detail-branch" style={{ color: BRANCH_META[activeNode.branch].color }}>
                     {BRANCH_META[activeNode.branch].label} Branch
                   </div>
-                  <div style={{ fontSize: 17, fontWeight: 700 }}>{activeNode.name}</div>
-                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#94a3b8' }}>
-                    Level {activeLevel} / {activeNode.maxLevel}
+                  <div className="node-detail-name-row">
+                    <span className="node-detail-name">{activeNode.name}</span>
+                    <span className="node-detail-level">
+                      Lv {activeLevel}/{activeNode.maxLevel}
+                    </span>
                   </div>
+                  <div className="node-detail-effect-inline">{activeNode.effectPerLevel}</div>
                 </div>
+                <button
+                  className="inspector-toggle-btn"
+                  onClick={() => setDetailsExpanded((v) => !v)}
+                  title={detailsExpanded ? 'Collapse details' : 'Show details & telemetry'}
+                >
+                  {detailsExpanded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+                </button>
               </div>
 
-              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: '#cbd5e1' }}>
-                {activeNode.description}
-              </p>
+              <div className="inspector-details-extra">
+                <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: '#cbd5e1' }}>
+                  {activeNode.description}
+                </p>
 
-              <div className="stat-summary-box">
-                <div style={{ fontSize: 11, color: '#94a3b8', textTransform: 'uppercase' }}>
-                  Effect per Level
+                <div className="stat-summary-box">
+                  <div style={{ fontSize: 11, color: '#94a3b8', textTransform: 'uppercase' }}>
+                    Effect per Level
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#f8fafc' }}>
+                    {activeNode.effectPerLevel}
+                  </div>
                 </div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#f8fafc' }}>
-                  {activeNode.effectPerLevel}
-                </div>
-              </div>
 
-              <div className="stat-summary-box">
-                <div style={{ fontSize: 11, color: '#94a3b8', textTransform: 'uppercase' }}>
-                  Current Rig Telemetry
-                </div>
-                <div className="stat-line">
-                  <span>Beam Damage</span>
-                  <span>
-                    {stats.beamDamage < 100
-                      ? stats.beamDamage.toFixed(1)
-                      : formatNumber(stats.beamDamage)}{' '}
-                    / tick
-                  </span>
-                </div>
-                <div className="stat-line">
-                  <span>Mining Radius</span>
-                  <span>{stats.miningRadius.toFixed(2)} vox</span>
-                </div>
-                <div className="stat-line">
-                  <span>Active Fleet</span>
-                  <span>
-                    {stats.scoutCount + stats.bargeCount + stats.trenchCount + stats.seekerCount}{' '}
-                    units
-                  </span>
-                </div>
-                <div className="stat-line">
-                  <span>Ore Multiplier</span>
-                  <span>{stats.valueMultiplier.toFixed(2)}x</span>
-                </div>
-                {stats.prismaticRicochets > 0 && (
-                  <div className="stat-line" style={{ color: '#2dd4bf' }}>
-                    <span>Prismatic Ricochets</span>
-                    <span>{stats.prismaticRicochets} / crit</span>
+                <div className="stat-summary-box">
+                  <div style={{ fontSize: 11, color: '#94a3b8', textTransform: 'uppercase' }}>
+                    Current Rig Telemetry
                   </div>
-                )}
-                {stats.temporalEchoChance > 0 && (
-                  <div className="stat-line" style={{ color: '#2dd4bf' }}>
-                    <span>Temporal Echo</span>
-                    <span>{Math.round(stats.temporalEchoChance * 100)}%</span>
+                  <div className="stat-line">
+                    <span>Beam Damage</span>
+                    <span>
+                      {stats.beamDamage < 100
+                        ? stats.beamDamage.toFixed(1)
+                        : formatNumber(stats.beamDamage)}{' '}
+                      / tick
+                    </span>
                   </div>
-                )}
+                  <div className="stat-line">
+                    <span>Mining Radius</span>
+                    <span>{stats.miningRadius.toFixed(2)} vox</span>
+                  </div>
+                  <div className="stat-line">
+                    <span>Active Fleet</span>
+                    <span>
+                      {stats.scoutCount + stats.bargeCount + stats.trenchCount + stats.seekerCount}{' '}
+                      units
+                    </span>
+                  </div>
+                  <div className="stat-line">
+                    <span>Ore Multiplier</span>
+                    <span>{stats.valueMultiplier.toFixed(2)}x</span>
+                  </div>
+                  {stats.prismaticRicochets > 0 && (
+                    <div className="stat-line" style={{ color: '#2dd4bf' }}>
+                      <span>Prismatic Ricochets</span>
+                      <span>{stats.prismaticRicochets} / crit</span>
+                    </div>
+                  )}
+                  {stats.temporalEchoChance > 0 && (
+                    <div className="stat-line" style={{ color: '#2dd4bf' }}>
+                      <span>Temporal Echo</span>
+                      <span>{Math.round(stats.temporalEchoChance * 100)}%</span>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="inspector-buy-group">
               {!isMaxed ? (
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: 12,
-                  }}
-                >
-                  <span style={{ color: '#94a3b8' }}>Next Level Cost</span>
+                <div className="inspector-cost-row">
+                  <span style={{ color: '#94a3b8' }}>Next Level</span>
                   <span style={{ color: CURRENCY_LABELS[activeNode.currency].color, fontWeight: 700 }}>
                     {formatNumber(nextCost)} {CURRENCY_LABELS[activeNode.currency].name}
                   </span>

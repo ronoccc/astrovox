@@ -308,6 +308,16 @@ body,
   gap: 8px;
 }
 
+.bar-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hud-label-short {
+  display: none;
+}
+
 .bar-block {
   display: flex;
   flex-direction: column;
@@ -678,6 +688,87 @@ body,
   gap: 16px;
 }
 
+.constellation-header {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.constellation-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.inspector-top-group,
+.inspector-details-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.inspector-buy-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inspector-cost-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.node-detail-branch {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.node-detail-name-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.node-detail-name {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.node-detail-level {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.node-detail-effect-inline {
+  display: none;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inspector-toggle-btn {
+  display: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .node-detail-header {
   display: flex;
   align-items: center;
@@ -884,40 +975,67 @@ body,
   color: #ffffff !important;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
   .hud-layer {
-    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
-      max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   }
 
+  .hud-label-full {
+    display: none;
+  }
+
+  .hud-label-short {
+    display: inline;
+  }
+
+  /* Compact 2-row Top HUD: [Planet+Tier | Currencies] over [Core | Mined] */
   .hud-top {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
-    align-items: start;
+    grid-template-areas:
+      'brand currencies'
+      'bars bars';
+    gap: 6px;
+    align-items: stretch;
   }
 
   .hud-left-col {
-    gap: 6px;
+    grid-area: brand;
+    min-width: 0;
+    gap: 5px;
   }
 
   .hud-brand-card {
     min-width: 0;
-    padding: 8px 11px;
+    padding: 6px 10px;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .brand-row {
+    order: 2;
+    gap: 6px;
+    flex-shrink: 0;
   }
 
   .brand-title {
-    font-size: 11px;
+    display: none;
   }
 
   .tier-badge {
     font-size: 10px;
     padding: 1px 6px;
+    white-space: nowrap;
   }
 
   .body-name {
-    font-size: 16px;
-    margin: 2px 0 0;
+    order: 1;
+    font-size: 14px;
+    margin: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -931,46 +1049,80 @@ body,
 
   .perf-card {
     width: auto;
-    padding: 6px 10px;
+    padding: 5px 8px;
   }
 
   .currency-strip {
-    padding: 6px 8px;
-    gap: 6px;
+    grid-area: currencies;
+    padding: 4px 6px;
+    gap: 5px;
+    border-radius: 11px;
+    flex-wrap: nowrap;
     justify-content: flex-end;
-    max-width: 52vw;
+    overflow-x: auto;
+    scrollbar-width: none;
+    max-width: 58vw;
+  }
+
+  .currency-strip::-webkit-scrollbar {
+    display: none;
   }
 
   .currency-chip {
-    padding: 4px 8px;
-    gap: 6px;
+    padding: 3px 7px;
+    gap: 5px;
+    border-radius: 8px;
+    flex: 0 0 auto;
+  }
+
+  .currency-dot {
+    width: 7px;
+    height: 7px;
+    flex-shrink: 0;
   }
 
   .currency-label {
-    font-size: 9px;
+    font-size: 8.5px;
+    line-height: 1;
   }
 
   .currency-value {
-    font-size: 13px;
+    font-size: 12.5px;
+    white-space: nowrap;
   }
 
   .hud-center-top {
-    grid-column: 1 / -1;
+    grid-area: bars;
     min-width: 0;
     max-width: none;
     width: 100%;
-    padding: 7px 10px;
-    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 11px;
+    gap: 5px;
   }
 
+  .bar-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .bar-block {
+    gap: 3px;
+  }
+
+  .bar-header {
+    font-size: 10px;
+  }
+
+  .bar-track {
+    height: 5px;
+  }
+
+  /* Compact Bottom Stack: single-row Overdrive + single-row Dock & Utilities on 4:3 */
   .hud-bottom-stack {
-    gap: 7px;
-  }
-
-  .hud-bottom {
-    flex-direction: column-reverse;
-    align-items: stretch;
-    gap: 7px;
+    gap: 6px;
   }
 
   .controls-hint {
@@ -980,22 +1132,64 @@ body,
   .mobile-controls-hint {
     display: block;
     text-align: center;
-    font-size: 10.5px;
+    font-size: 10px;
     color: rgba(203, 213, 225, 0.78);
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
     pointer-events: none;
   }
 
-  .action-dock {
+  .overdrive-bar {
     width: 100%;
+    max-width: 720px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    justify-content: space-between;
+    padding: 5px 8px;
+    gap: 6px;
+    border-radius: 11px;
+  }
+
+  .overdrive-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .overdrive-meter {
+    min-width: 82px;
+    flex: 1 1 82px;
+    gap: 6px;
+  }
+
+  .overdrive-btn {
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 4px 8px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .overdrive-key-hint {
+    display: none;
+  }
+
+  .hud-bottom {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .action-dock {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow-x: auto;
     flex-wrap: nowrap;
     justify-content: flex-start;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    padding: 6px 12px;
-    gap: 7px;
-    mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 18px), transparent 100%);
+    padding: 5px 8px;
+    gap: 6px;
+    border-radius: 12px;
   }
 
   .action-dock::-webkit-scrollbar {
@@ -1004,48 +1198,30 @@ body,
 
   .dock-btn {
     flex: 0 0 auto;
-    min-height: 44px;
-    padding: 8px 13px;
-    font-size: 12.5px;
+    min-height: 36px;
+    padding: 6px 11px;
+    font-size: 12px;
+    gap: 6px;
+    border-radius: 9px;
     white-space: nowrap;
   }
 
   .utility-cluster {
-    align-self: flex-end;
-    padding: 5px 6px;
-    gap: 6px;
+    flex: 0 0 auto;
+    padding: 5px;
+    gap: 5px;
+    border-radius: 12px;
   }
 
   .icon-btn {
-    width: 40px;
-    height: 40px;
-  }
-
-  .overdrive-bar {
-    width: 100%;
-    justify-content: space-between;
-    padding: 6px 8px;
-    gap: 6px;
-  }
-
-  .overdrive-meter {
-    min-width: 100px;
-    flex: 1 1 100px;
-  }
-
-  .overdrive-btn {
-    min-height: 36px;
-    padding: 6px 9px;
-    font-size: 11px;
-  }
-
-  .overdrive-key-hint {
-    display: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
   }
 
   .toast-stack {
     top: auto;
-    bottom: 148px;
+    bottom: 110px;
     left: 10px;
     right: 10px;
     align-items: center;
@@ -1053,34 +1229,84 @@ body,
 
   .toast-card {
     min-width: 0;
-    width: min(360px, 100%);
-    padding: 8px 12px;
+    width: min(340px, 100%);
+    padding: 7px 11px;
   }
 
-  /* Modals & Constellation Skill Tree on Mobile */
+  /* Modals & Full-Bleed Constellation Skill Tree on 4:3 & Mobile */
   .modal-backdrop {
-    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
-      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
   }
 
   .modal-shell {
     width: 100%;
-    max-height: 94dvh;
+    max-height: 96dvh;
     border-radius: 14px;
   }
 
+  .constellation-backdrop {
+    padding: 0;
+  }
+
   .constellation-shell {
-    width: 100%;
-    height: 94dvh;
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
   }
 
   .modal-header {
-    padding: 12px 14px;
+    padding: 10px 12px;
+  }
+
+  .constellation-header {
+    flex-wrap: nowrap;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px
+      max(10px, env(safe-area-inset-left));
+    gap: 8px;
+  }
+
+  .constellation-header-right {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .constellation-header .modal-currency-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 5px;
+  }
+
+  .constellation-header .modal-currency-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .constellation-header .modal-currency-pill {
+    font-size: 11px;
+    padding: 3px 7px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .currency-pill-word {
+    display: none;
+  }
+
+  .constellation-close-btn {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
   }
 
   .modal-title {
-    font-size: 15px;
-    gap: 8px;
+    font-size: 14px;
+    gap: 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .modal-subtitle {
@@ -1088,7 +1314,7 @@ body,
   }
 
   .modal-body {
-    padding: 14px;
+    padding: 12px;
   }
 
   .constellation-layout {
@@ -1112,26 +1338,86 @@ body,
 
   .branch-pill {
     flex: 0 0 auto;
-    min-height: 32px;
-    padding: 4px 10px;
+    min-height: 28px;
+    padding: 3px 9px;
+    font-size: 11px;
   }
 
   .zoom-controls {
     bottom: 8px;
     left: 8px;
+    gap: 5px;
+  }
+
+  .zoom-controls .icon-btn {
+    width: 32px;
+    height: 32px;
   }
 
   .constellation-inspector {
     border-left: none;
-    border-top: 1px solid rgba(148, 163, 184, 0.16);
-    padding: 12px 14px;
-    max-height: 44dvh;
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
+    padding: 9px 12px max(10px, env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+
+  .constellation-inspector.compact {
+    overflow: hidden;
+  }
+
+  .constellation-inspector.compact .inspector-details-extra {
+    display: none;
+  }
+
+  .constellation-inspector.compact .node-detail-branch {
+    display: none;
+  }
+
+  .constellation-inspector.compact .node-detail-effect-inline {
+    display: block;
+  }
+
+  .constellation-inspector.expanded {
+    max-height: 48dvh;
     overflow-y: auto;
-    gap: 10px;
+  }
+
+  .inspector-toggle-btn {
+    display: flex;
+  }
+
+  .inspector-top-group {
+    gap: 8px;
+  }
+
+  .inspector-details-extra {
+    gap: 8px;
+  }
+
+  .inspector-buy-group {
+    gap: 6px;
+  }
+
+  .node-detail-header {
+    gap: 9px;
+  }
+
+  .node-detail-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 16px;
+    border-radius: 9px;
+    flex-shrink: 0;
+  }
+
+  .node-detail-name {
+    font-size: 14px;
   }
 
   .buy-btn {
-    min-height: 44px;
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: 12.5px;
   }
 
   .forge-two-col {
@@ -1139,17 +1425,55 @@ body,
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 640px) {
+  .hud-layer {
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  .currency-label {
+    display: none;
+  }
+
   .currency-chip {
-    padding: 3px 6px;
+    padding: 4px 6px;
   }
-  .currency-dot {
-    width: 7px;
-    height: 7px;
-  }
+
   .currency-value {
     font-size: 12px;
   }
+
+  .hud-bottom {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 5px;
+  }
+
+  .action-dock {
+    width: 100%;
+    padding: 4px 6px;
+    gap: 5px;
+    mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 14px), transparent 100%);
+  }
+
+  .dock-btn {
+    min-height: 36px;
+    padding: 5px 9px;
+    font-size: 11.5px;
+    gap: 5px;
+  }
+
+  .utility-cluster {
+    align-self: flex-end;
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .utility-cluster .icon-btn {
+    width: 30px;
+    height: 30px;
+  }
+
   .floating-popup {
     font-size: 12px;
   }
